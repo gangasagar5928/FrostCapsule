@@ -362,6 +362,107 @@ git commit -m "feat: implement FrostCapsule UI screens, Spotify Capsule stories,
 
 ---
 
+> **Completed Foundation (Tasks 1–6):** Tasks 1–6 below are implemented and verified (36/36 unit tests passing, `app-debug.apk` built on branch `frost-capsule-implementation`). Next milestone: **Phase 1B (Tasks 6A–6E)** — Unified Navigation Architecture & 22-Screen Crystal Frost Suite.
+
+---
+
+### Task 6A: Navigation Architecture, Local Profile/Avatar Persistence & Healthy XP/Badge Engine
+
+**Files:**
+- Create: `app/src/main/java/com/frostcapsule/ui/navigation/FrostRoute.kt`
+- Create: `app/src/main/java/com/frostcapsule/data/model/GamificationModels.kt`
+- Create: `app/src/main/java/com/frostcapsule/data/local/GamificationEngine.kt`
+- Modify: `app/src/main/java/com/frostcapsule/OnlineEcosystemConfig.kt` (add `arenaOnlineEnabled`, `storeOnlineEnabled`, `playBillingConfigured` feature flags, all `false` by default)
+- Modify: `app/src/main/java/com/frostcapsule/data/local/UserPreferencesRepository.kt` (persist `displayName`, `vibeTag`, `avatarShapeId`, `avatarHueIndex`, `avatarFrameId`, `unlockedBadgesJson`)
+- Test: `app/src/test/java/com/frostcapsule/data/GamificationEngineTest.kt`
+- Test: `app/src/test/java/com/frostcapsule/ui/FrostRouteTest.kt`
+
+**Interfaces:**
+- Produces:
+  - Sealed `FrostRoute` graph covering all 22 destinations across Onboarding, 4 primary tabs (`Capsule`, `Quests`, `History`, `Settings`), Capsule deep-dives (`SongDetail`, `ArtistDetail`, `StreakCalendar`, `WrappedStudio`, `LiveNowPlaying`), Gamification/Arena (`XpHub`, `Challenges`, `BadgeVault`, `FrostArena`, `InviteQr`), and Store/Account/Privacy (`FrostStore`, `FrostPro`, `AuthEntry`, `PrivacyAudit`, `CloudAccountData`, `AllowedApps`), with URL-safe route encoding/decoding for song/artist arguments.
+  - `GamificationEngine.evaluate(sessions: List<ListeningSessionEntity>, today: LocalDate)`: computes daily-capped XP (`<= 300 XP/day`, rewarding distinct tracks/artists, streaks, and KDE Connect plays — never uncapped AFK duration), level progression, daily/weekly challenges, and unlockable badges strictly from real Room data.
+
+- [ ] **Step 1: Write failing tests (`GamificationEngineTest`, `FrostRouteTest`)**
+  - Verify daily XP cap (`<= 300 XP/day`) even when 20 hours of sessions exist on one day.
+  - Verify empty Room sessions produce `0 XP`, `Level 1`, `0 unlocked badges` (no mock achievements!).
+  - Verify `FrostRoute.SongDetail` / `ArtistDetail` round-trips titles with spaces, slashes, and unicode cleanly.
+- [ ] **Step 2: Run tests to verify RED**
+- [ ] **Step 3: Implement `FrostRoute`, `GamificationModels`, `GamificationEngine`, feature flags, and profile/avatar persistence**
+- [ ] **Step 4: Run tests to verify GREEN & commit**
+
+---
+
+### Task 6B: 5-Screen Guest-First Onboarding & Crystal Avatar Studio
+
+**Files:**
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/onboarding/OnboardingFlow.kt` (implements `OnboardingWelcomeScreen`, `OnboardingPrivacyScreen`, `OnboardingPermissionsScreen`, `OnboardingAppsScreen`, `OnboardingProfileScreen` + `CrystalAvatarBadge` reusable composable)
+- Create: `app/src/main/java/com/frostcapsule/ui/components/FrostCommonComponents.kt` (reusable `FrostTopBackBar`, `HonestPreviewBanner`, `FrostMetricChip` with 48dp touch targets & accessibility semantics)
+- Test: `app/src/test/java/com/frostcapsule/ui/OnboardingFlowStateTest.kt`
+
+- [ ] **Step 1: Write failing state/validation test for profile defaults & step progression**
+- [ ] **Step 2: Run test to verify RED**
+- [ ] **Step 3: Implement 5 connected onboarding screens with Back/Skip-as-Guest & live Avatar preview**
+- [ ] **Step 4: Run tests to verify GREEN & commit**
+
+---
+
+### Task 6C: Capsule Deep-Dives (`SongDetail`, `ArtistDetail`, `StreakCalendar`, `LiveNowPlaying`, `WrappedStudio`)
+
+**Files:**
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/capsule/SongDetailScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/capsule/ArtistDetailScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/capsule/StreakCalendarScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/capsule/LiveNowPlayingScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/capsule/WrappedStudioScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/capsule/WrappedCardBitmapExporter.kt`
+- Modify: `app/src/main/java/com/frostcapsule/ui/screens/CapsuleScreen.kt` (wire clickable Top Songs, Top Artists, Live Banner, Streak Calendar & Wrapped Studio tiles)
+- Test: `app/src/test/java/com/frostcapsule/ui/CalendarHeatmapTest.kt`
+
+- [ ] **Step 1: Write failing tests for monthly calendar grid & streak/day aggregation from Room sessions**
+- [ ] **Step 2: Run tests to verify RED**
+- [ ] **Step 3: Implement all 5 Capsule deep-dive screens using real Room data + FileProvider/MediaStore-free Bitmap Share Sheet export**
+- [ ] **Step 4: Run tests to verify GREEN & commit**
+
+---
+
+### Task 6D: Gamification & Honest Arena (`XpHub`, `Challenges`, `BadgeVault`, `FrostArena`, `InviteQr`)
+
+**Files:**
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/arena/XpHubScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/arena/ChallengesScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/arena/BadgeVaultScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/arena/FrostArenaScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/arena/InviteQrScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/arena/SimpleQrMatrix.kt`
+- Test: `app/src/test/java/com/frostcapsule/ui/SimpleQrMatrixTest.kt`
+
+- [ ] **Step 1: Write failing test for deterministic QR/matrix pattern encoding of local profile code**
+- [ ] **Step 2: Run test to verify RED**
+- [ ] **Step 3: Implement `XpHub`, `Challenges`, `BadgeVault` (100% live local Room data) + `FrostArena` & `InviteQr` (with explicit Supabase Phase 2 pending banners and zero fake ranks/bots)**
+- [ ] **Step 4: Run tests to verify GREEN & commit**
+
+---
+
+### Task 6E: Store, Account & Privacy Suite + Unified `NavHost` Integration & Full APK Verification
+
+**Files:**
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/account/FrostStoreScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/account/FrostProScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/account/AuthEntryScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/account/PrivacyAuditScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/account/CloudAccountDataScreen.kt`
+- Create: `app/src/main/java/com/frostcapsule/ui/screens/account/AllowedAppsScreen.kt`
+- Modify: `app/src/main/java/com/frostcapsule/ui/screens/SettingsScreen.kt` (hub linking cleanly to Store, Pro, Auth, Privacy Audit, Cloud/Data, Allowed Apps)
+- Modify: `app/src/main/java/com/frostcapsule/ui/FrostCapsuleViewModel.kt` (expose profile, avatar, gamification, song/artist detail, and calendar flows)
+- Modify: `app/src/main/java/com/frostcapsule/MainActivity.kt` (replace single-tab switcher with `NavHost` over all 22 routes + shared hoisted 4-tab floating bottom pill & contextual top floating back bar)
+- Test: `app/src/test/java/com/frostcapsule/ui/NavigationCompletenessTest.kt`
+
+- [ ] **Step 1: Write failing test verifying all 22 `FrostRoute` entries have unique route patterns & reachable navigation helpers**
+- [ ] **Step 2: Run test to verify RED**
+- [ ] **Step 3: Implement all 6 Store/Account/Privacy screens + unified `NavHost` + `FrostCapsuleViewModel` bindings**
+- [ ] **Step 4: Run full suite & assemble debug APK (`.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --console=plain`)**
+- [ ] **Step 5: Verify `aapt2 dump permissions` and commit**
+
 ---
 
 ## Ecosystem Roadmap (Phase 2–7: Tasks 7–12, Subsequent Milestones)

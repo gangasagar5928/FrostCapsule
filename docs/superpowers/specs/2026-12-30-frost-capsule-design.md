@@ -167,7 +167,49 @@ Visual design target (derived directly from user's iOS Liquid Glass reference ae
 
 ---
 
-## 6. Ecosystem Expansion Phases (Tasks 7–12)
+## 6. Expanded 22-Screen Navigation & Experience Architecture (Phase 1B)
+
+FrostCapsule connects all 22 screens into a single typed Compose Navigation graph (`NavHost` + `FrostRoute`) backed by shared Crystal Frost design tokens, hoisted Tier-2 floating chrome (`LiquidBackdropCanvas` `floatingOverlay`), and local persistence for profile, avatar, achievements, and themes.
+
+### Architectural Rules
+1. **Local-First Reality:** Analytics, streaks, XP, badges, song/artist deep-dives, and Wrapped story cards compute strictly from real Room `listening_sessions` & `daily_aggregates`. Zero mock stats or fake achievements.
+2. **Honest Online Previews:** Online-backed destinations (`FrostArena`, `FrostStore` paid packs, `FrostPro`, `AuthEntry`, `InviteQr` friend invites) are fully navigable, clearly display *"Supabase Sync Pending (Phase 2)"* or *"Google Play Billing Pending (Phase 6)"* badges, and never simulate fake purchases, fake logins, or fake leaderboard ranks.
+3. **Unified Navigation Graph (`FrostRoute`):**
+   - **Onboarding Flow (Linear + Skip-as-Guest):** `OnboardingWelcome` -> `OnboardingPrivacy` -> `OnboardingPermissions` -> `OnboardingApps` -> `OnboardingProfile` (saves guest profile + Crystal Avatar locally, marks onboarding complete, routes to `Capsule`).
+   - **Primary 4-Tab Floating Bottom Pill:** `Capsule` · `Quests` (XP/Badges/Arena hub) · `History` · `Settings` (Profile/Store/Privacy hub).
+   - **Contextual Detail Routes:** Top bar back pills (`CrystalFrostFloatingPill`) for `SongDetail(title, artist)`, `ArtistDetail(artist)`, `StreakCalendar`, `WrappedStudio`, `LiveNowPlaying`, `XpHub`, `Challenges`, `BadgeVault`, `FrostArena`, `InviteQr`, `FrostStore`, `FrostPro`, `AuthEntry`, `PrivacyAudit`, `CloudAccountData`, `AllowedApps`.
+
+### 22-Screen Inventory
+- **Section A — Onboarding & Identity (5 screens):**
+  1. `OnboardingWelcomeScreen` (Hero crystal card + Guest-first promise)
+  2. `OnboardingPrivacyScreen` (Line-1 allowlist & raw-notification isolation)
+  3. `OnboardingPermissionsScreen` (Notification Listener grant + optional Battery Optimization)
+  4. `OnboardingAppsScreen` (Searchable Allowed Apps & KDE Connect picker)
+  5. `OnboardingProfileScreen` (Display name, vibe tagline, interactive Crystal Frost Avatar builder)
+- **Section B — Personal Capsule & Deep-Dives (6 screens):**
+  6. `CapsuleScreen` (Hero metrics, live banner, 5-card story pager, quick links to Calendar/Wrapped, Top Songs & Top Artists previews)
+  7. `SongDetailScreen` (Real Room plays, minutes, Phone vs KDE Connect split, hourly activity, play vs skip count)
+  8. `ArtistDetailScreen` (Real Room artist minutes, % share, top songs by artist, device split)
+  9. `StreakCalendarScreen` (Monthly listening heatmap + daily breakdown on tap + current & longest streaks)
+  10. `WrappedStudioScreen` (Live Room-backed Sound DNA & Wrapped cards + real offscreen PNG card export via Android Share Sheet)
+  11. `LiveNowPlayingScreen` (Immersive live session focus card with Phone vs Laptop/KDE badge & active elapsed readout)
+- **Section C — Gamification & Arena (5 screens):**
+  12. `XpHubScreen` (Healthy daily-capped XP engine — max 300 XP/day rewarding variety, streaks & KDE Connect cross-device plays, never AFK hours)
+  13. `ChallengesScreen` (Daily & Weekly goals evaluated against live Room queries)
+  14. `BadgeVaultScreen` (Unlockable Crystal Frost badges persisted locally with real unlock timestamps)
+  15. `FrostArenaScreen` (Global Weekly/Monthly, Friends, Artist competitions — displays user's real local stats + honest Supabase Phase 2 pending state)
+  16. `InviteQrScreen` (Real generated QR matrix for local profile code + honest Phase 2 friend-linking notice)
+- **Section D — Store, Account & Privacy (6 screens):**
+  17. `FrostStoreScreen` (Live-selectable 4 built-in themes + Store preview presets honestly labeled Play Billing Phase 6 pending)
+  18. `FrostProScreen` (Free vs Pro breakdown + honest Play Billing Phase 6 pending notice)
+  19. `AuthEntryScreen` (Guest Mode active status + Sign-In / Sign-Up preview labeled Supabase Phase 2 pending)
+  20. `PrivacyAuditScreen` (Live manifest permission audit, allowlist count, feature flags)
+  21. `CloudAccountDataScreen` (SAF JSON export, Wipe Local Data, Delete Cloud Account preserving offline app)
+  22. `AllowedAppsScreen` (Standalone Allowed Apps & KDE Connect manager)
+
+---
+
+## 7. Ecosystem Expansion Phases (Tasks 7–12)
 
 - **Phase 2 (Task 7) — Online Infrastructure:** Supabase Auth (Guest + Google + Email), PostgreSQL user profiles, explicit opt-in cloud sync, RLS policies, cloud account deletion preserving offline usage.
 - **Phase 3 (Task 8) — Frost Arena:** Global weekly/monthly, friends, artist, and regional leaderboards powered by precomputed aggregate scores + server-side anti-cheat score validation.
@@ -178,7 +220,7 @@ Visual design target (derived directly from user's iOS Liquid Glass reference ae
 
 ---
 
-## 7. Left to the Builder
+## 8. Left to the Builder
 
 - Exact Gradle version catalog (`libs.versions.toml`), Compose BOM, Room/KSP, and Material 3 dependency versions compatible with installed `android-34`/`35`/`36` SDK.
 - Exact UI spacing, font weights, animations, and vector icon selection within the Crystal Frost theme.
