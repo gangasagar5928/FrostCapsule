@@ -1,0 +1,31 @@
+uniform float2 resolution;
+uniform float time;
+uniform float4 colorDeep;
+uniform float4 colorMid;
+uniform float4 colorBright;
+uniform float4 colorAccent;
+
+half4 main(float2 fragCoord) {
+    float2 uv = fragCoord / max(resolution, float2(1.0));
+    float aspect = resolution.x / max(resolution.y, 1.0);
+    float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
+
+    // Flowing organic liquid-glass ribbon curves
+    float w1 = sin(p.x * 3.1 + p.y * 2.2 + time * 0.35) * 0.5 + 0.5;
+    float w2 = cos(p.y * 4.4 - p.x * 2.6 + time * 0.25 + w1 * 1.4) * 0.5 + 0.5;
+    float fold = sin((p.x * 2.2 - p.y * 3.3) * 1.8 + w2 * 2.2 - time * 0.18);
+    float ribbon = smoothstep(-0.25, 0.85, fold);
+
+    float3 col = mix(colorDeep.rgb, colorMid.rgb, smoothstep(0.1, 0.9, w1));
+    col = mix(col, colorBright.rgb, ribbon * 0.72);
+
+    // Crisp specular silk wave highlight to show off Snell refraction distortion cleanly
+    float highlight = pow(max(0.0, 1.0 - abs(fold - 0.25) * 3.2), 2.4);
+    col += colorAccent.rgb * highlight * 0.55;
+
+    // Subtle radial depth vignette
+    float dist = length(p * float2(0.85, 0.75));
+    col *= 1.0 - smoothstep(0.35, 1.25, dist) * 0.35;
+
+    return half4(clamp(col, 0.0, 1.0), 1.0);
+}

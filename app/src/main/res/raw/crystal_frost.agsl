@@ -1,0 +1,117 @@
+uniform shader backdrop;
+uniform float2 resolution;
+uniform float cornerRadius;
+uniform float bevelWidth;
+uniform float ior;
+uniform float refractionStrength;
+uniform float frostDiffusion;
+uniform float4 tintColor;
+
+float sdRoundedBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+// Explicit Snell's Law vector refraction: n1 * sin(theta1) = n2 * sin(theta2), eta = n1 / n2
+float3 snellRefract(float3 incident, float3 normal, float eta) {
+    float cosI = -dot(normal, incident);
+    float sinT2 = eta * eta * (1.0 - cosI * cosI);
+    if (sinT2 >= 1.0) {
+        // Total internal reflection fallback
+        return reflect(incident, normal);
+    }
+    float cosT = sqrt(max(0.0, 1.0 - sinT2));
+    return eta * incident + (eta * cosI - cosT) * normal;
+}
+
+float4 sampleClamped(float2 coord) {
+    float2 safeCoord = clamp(coord, float2(1.0), max(float2(2.0), resolution - float2(1.0)));
+    return backdrop.eval(safeCoord);
+}
+
+float4 sampleFrosted(float2 coord, float radius) {
+    if (radius <= 0.25) {
+        return sampleClamped(coord);
+    }
+    float4 sum = sampleClamped(coord) * 0.24;
+    sum += sampleClamped(coord + float2(radius, 0.0)) * 0.11;
+    sum += sampleClamped(coord + float2(-radius, 0.0)) * 0.11;
+    sum += sampleClamped(coord + float2(0.0, radius)) * 0.11;
+    sum += sampleClamped(coord + float2(0.0, -radius)) * 0.11;
+    float diag = radius * 0.7071;
+    sum += sampleClamped(coord + float2(diag, diag)) * 0.08;
+    sum += sampleClamped(coord + float2(-diag, diag)) * 0.08;
+    sum += sampleClamped(coord + float2(diag, -diag)) * 0.08;
+    sum += sampleClamped(coord + float2(-diag, -diag)) * 0.08;
+    return sum;
+}
+
+half4 main(float2 fragCoord) {
+    float2 halfSize = resolution * 0.5;
+    float2 p = fragCoord - halfSize;
+    float r = min(cornerRadius, min(halfSize.x, halfSize.y));
+    float d = sdRoundedBox(p, halfSize, r);
+
+    // Outside rounded shape -> transparent
+    if (d > 0.5) {
+        return half4(0.0);
+    }
+
+    // Analytical 2D outward edge normal via finite differences
+    float eps = 1.0;
+    float dx = sdRoundedBox(p + float2(eps, 0.0), halfSize, r) - sdRoundedBox(p - float2(eps, 0.0), halfSize, r);
+    float dy = sdRoundedBox(p + float2(0.0, eps), halfSize, r) - sdRoundedBox(p - float2(0.0, eps), halfSize, r);
+    float2 n2d = float2(dx, dy);
+    float nLen = length(n2d);
+    n2d = (nLen > 0.0001) ? (n2d / nLen) : float2(0.0, -1.0);
+
+    // Curved glass bevel profile: steepest near edge, smoothly flat in interior
+    float safeBevel = max(2.0, bevelWidth);
+    float t = clamp((-d) / safeBevel, 0.0, 1.0);
+    float bevelMask = 1.0 - smoothstep(0.0, 1.0, t);
+    float slope = cos(t * 1.5707963) * 0.78;
+    float3 normal3d = normalize(float3(n2d * slope, sqrt(max(0.01, 1.0 - slope * slope))));
+
+    // Snell's Law refraction with subtle RGB chromatic dispersion along curved rim
+    float3 incident = float3(0.0, 0.0, -1.0);
+    float etaR = 1.0 / max(1.05, ior - 0.025);
+    float etaG = 1.0 / ior;
+    float etaB = 1.0 / (ior + 0.035);
+
+    float3 refrR = snellRefract(incident, normal3d, etaR);
+    float3 refrG = snellRefract(incident, normal3d, etaG);
+    float3 refrB = snellRefract(incident, normal3d, etaB);
+
+    float dispScale = safeBevel * 2.6 * refractionStrength;
+    float2 uvR = fragCoord + refrR.xy * dispScale;
+    float2 uvG = fragCoord + refrG.xy * dispScale;
+    float2 uvB = fragCoord + refrB.xy * dispScale;
+
+    float blurRadius = mix(1.0, 12.0 * frostDiffusion, smoothstep(0.15, 0.95, t));
+    float4 sampleR = sampleFrosted(uvR, blurRadius);
+    float4 sampleG = sampleFrosted(uvG, blurRadius);
+    float4 sampleB = sampleFrosted(uvB, blurRadius);
+
+    // Crisp chromatic edge split fades cleanly into unified interior sample
+    float3 refractedRgb = mix(
+        sampleG.rgb,
+        float3(sampleR.r, sampleG.g, sampleB.b),
+        bevelMask * clamp(refractionStrength, 0.0, 1.0)
+    );
+
+    // Translucent crystal tint + subtle interior darkening for crisp text contrast
+    float3 tintedRgb = mix(refractedRgb, tintColor.rgb, tintColor.a);
+
+    // Fresnel + directional liquid-glass specular rim catchlight (top-left & bottom-right)
+    float fresnel = pow(1.0 - clamp(normal3d.z, 0.0, 1.0), 2.2);
+    float topLeftLight = max(0.0, dot(n2d, normalize(float2(-0.72, -0.69))));
+    float bottomRightLight = max(0.0, dot(n2d, normalize(float2(0.72, 0.69))));
+    float rimGlow = fresnel * (0.28 + 0.55 * topLeftLight + 0.35 * bottomRightLight);
+
+    // Sharp 1.5px inner glass rim stroke
+    float edgeStroke = smoothstep(-2.0, -0.4, d) * (0.28 + 0.52 * max(topLeftLight, bottomRightLight * 0.75));
+
+    float3 finalRgb = tintedRgb + float3(1.0, 0.96, 0.98) * (rimGlow + edgeStroke);
+    float alpha = 1.0 - smoothstep(-0.5, 0.5, d);
+    return half4(clamp(finalRgb * alpha, 0.0, 1.0), alpha);
+}
