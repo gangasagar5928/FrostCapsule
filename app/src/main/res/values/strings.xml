@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">FrostCapsule</string>
+    <string name="notification_listener_label">FrostCapsule Music Tracker</string>
+</resources>
