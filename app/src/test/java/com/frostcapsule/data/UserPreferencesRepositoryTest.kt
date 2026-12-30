@@ -57,6 +57,16 @@ class UserPreferencesRepositoryTest {
             assertNull(afterDelete.cloudUserId)
             assertFalse(afterDelete.cloudSyncEnabled)
             assertNotNull(afterDelete.localProfileId)
+
+            repo.saveProfileAndAvatar("Mukul", "Late Night Synth", shapeId = 3, hueIndex = 2, frameId = 1)
+            repo.mergeUnlockedBadges(mapOf("first_spin" to 55_555L))
+            repo.mergeUnlockedBadges(mapOf("first_spin" to 99_999L, "cross_device" to 77_777L))
+            val updated = repo.preferences.first()
+            assertEquals("Mukul", updated.displayName)
+            assertEquals("Late Night Synth", updated.vibeTag)
+            assertEquals(3, updated.avatarShapeId)
+            assertEquals(55_555L, updated.unlockedBadges["first_spin"])
+            assertEquals(77_777L, updated.unlockedBadges["cross_device"])
         } finally {
             scope.cancel()
         }

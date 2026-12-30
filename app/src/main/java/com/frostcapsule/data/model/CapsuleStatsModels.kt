@@ -39,6 +39,12 @@ data class HourlyHistogramProjection(
 
 data class UserPreferencesState(
     val localProfileId: String,
+    val displayName: String = "Listener",
+    val vibeTag: String = "Pure Acoustics",
+    val avatarShapeId: Int = 0,
+    val avatarHueIndex: Int = 0,
+    val avatarFrameId: Int = 0,
+    val unlockedBadges: Map<String, Long> = emptyMap(),
     val cloudUserId: String? = null,
     val cloudSyncEnabled: Boolean = false,
     val lastSyncedAtEpochMs: Long? = null,

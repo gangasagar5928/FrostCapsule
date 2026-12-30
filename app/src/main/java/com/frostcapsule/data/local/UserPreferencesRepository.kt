@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 import java.util.UUID
 
 private val Context.frostPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -34,6 +36,12 @@ class UserPreferencesRepository(
         .map { prefs ->
             UserPreferencesState(
                 localProfileId = prefs[KEY_LOCAL_PROFILE_ID] ?: ensureLocalProfileId(),
+                displayName = prefs[KEY_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Listener",
+                vibeTag = prefs[KEY_VIBE_TAG]?.takeIf { it.isNotBlank() } ?: "Pure Acoustics",
+                avatarShapeId = (prefs[KEY_AVATAR_SHAPE] ?: 0).coerceIn(0, 4),
+                avatarHueIndex = (prefs[KEY_AVATAR_HUE] ?: 0).coerceIn(0, 5),
+                avatarFrameId = (prefs[KEY_AVATAR_FRAME] ?: 0).coerceIn(0, 3),
+                unlockedBadges = parseBadgesJson(prefs[KEY_UNLOCKED_BADGES_JSON]),
                 cloudUserId = prefs[KEY_CLOUD_USER_ID],
                 cloudSyncEnabled = prefs[KEY_CLOUD_SYNC_ENABLED] ?: false,
                 lastSyncedAtEpochMs = prefs[KEY_LAST_SYNCED_AT],
@@ -97,8 +105,63 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun saveProfileAndAvatar(
+        displayName: String,
+        vibeTag: String,
+        shapeId: Int,
+        hueIndex: Int,
+        frameId: Int
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DISPLAY_NAME] = displayName.trim().ifEmpty { "Listener" }.take(28)
+            prefs[KEY_VIBE_TAG] = vibeTag.trim().ifEmpty { "Pure Acoustics" }.take(40)
+            prefs[KEY_AVATAR_SHAPE] = shapeId.coerceIn(0, 4)
+            prefs[KEY_AVATAR_HUE] = hueIndex.coerceIn(0, 5)
+            prefs[KEY_AVATAR_FRAME] = frameId.coerceIn(0, 3)
+        }
+    }
+
+    suspend fun mergeUnlockedBadges(newTimestamps: Map<String, Long>) {
+        if (newTimestamps.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = parseBadgesJson(prefs[KEY_UNLOCKED_BADGES_JSON]).toMutableMap()
+            var changed = false
+            for ((id, ts) in newTimestamps) {
+                if (id !in current) {
+                    current[id] = ts
+                    changed = true
+                }
+            }
+            if (changed) {
+                val obj = JSONObject()
+                current.forEach { (k, v) -> obj.put(k, v) }
+                prefs[KEY_UNLOCKED_BADGES_JSON] = obj.toString()
+            }
+        }
+    }
+
+    private fun parseBadgesJson(raw: String?): Map<String, Long> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = mutableMapOf<String, Long>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                result[key] = obj.optLong(key, 0L)
+            }
+            result.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
     private companion object {
         val KEY_LOCAL_PROFILE_ID = stringPreferencesKey("local_profile_id")
+        val KEY_DISPLAY_NAME = stringPreferencesKey("profile_display_name")
+        val KEY_VIBE_TAG = stringPreferencesKey("profile_vibe_tag")
+        val KEY_AVATAR_SHAPE = intPreferencesKey("avatar_shape_id")
+        val KEY_AVATAR_HUE = intPreferencesKey("avatar_hue_index")
+        val KEY_AVATAR_FRAME = intPreferencesKey("avatar_frame_id")
+        val KEY_UNLOCKED_BADGES_JSON = stringPreferencesKey("unlocked_badges_json")
         val KEY_CLOUD_USER_ID = stringPreferencesKey("cloud_user_id")
         val KEY_CLOUD_SYNC_ENABLED = booleanPreferencesKey("cloud_sync_enabled")
         val KEY_LAST_SYNCED_AT = longPreferencesKey("last_synced_at_epoch_ms")
