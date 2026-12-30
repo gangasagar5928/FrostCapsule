@@ -1,6 +1,7 @@
 package com.frostcapsule.ui.glass
 
 import android.graphics.RuntimeShader
+import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,7 +14,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -46,16 +48,26 @@ fun LiquidBackdropCanvas(
     val shaderSource = remember { ShaderSourceCache.liquidBackdrop(context) }
     val runtimeShader = remember(shaderSource) { RuntimeShader(shaderSource) }
 
-    val transition = rememberInfiniteTransition(label = "backdrop_wave")
-    val timeState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 62.8318f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 90_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "backdrop_time"
-    )
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+
+    val timeState: State<Float> = if (reducedMotion) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        val transition = rememberInfiniteTransition(label = "backdrop_wave")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 62.8318f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 90_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "backdrop_time"
+        )
+    }
 
     val wallpaperLayer = rememberGraphicsLayer()
     val floatingUnderlayLayer = rememberGraphicsLayer()
