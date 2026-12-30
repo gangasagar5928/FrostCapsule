@@ -7,12 +7,14 @@ import androidx.room.withTransaction
 import com.frostcapsule.data.local.AllowedAppDao
 import com.frostcapsule.data.local.DailyAggregateDao
 import com.frostcapsule.data.local.FrostDatabase
+import com.frostcapsule.data.local.GamificationEngine
 import com.frostcapsule.data.local.ListeningJsonExporter
 import com.frostcapsule.data.local.ListeningSessionDao
 import com.frostcapsule.data.local.StreakCalculator
 import com.frostcapsule.data.local.UserPreferencesRepository
 import com.frostcapsule.data.model.AllowedAppEntity
 import com.frostcapsule.data.model.BackdropTheme
+import com.frostcapsule.data.model.GamificationState
 import com.frostcapsule.data.model.ListeningSessionEntity
 import com.frostcapsule.data.model.SourceType
 import com.frostcapsule.data.model.TimeframeFilter
@@ -106,6 +108,28 @@ class FrostCapsuleViewModel(
 
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
     val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+    val allSessions: StateFlow<List<ListeningSessionEntity>> = sessionDao
+        .observeRecentSessions(sinceEpochMs = 0L, sourceFilter = null, query = "")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val gamificationState: StateFlow<GamificationState> = combine(
+        allSessions,
+        preferences
+    ) { sessions, prefs ->
+        val evaluated = GamificationEngine.evaluate(
+            sessions = sessions,
+            existingUnlockedTimestamps = prefs.unlockedBadges,
+            today = todayProvider(),
+            nowEpochMs = nowEpochMsProvider()
+        )
+        if (evaluated.newlyUnlockedTimestamps.isNotEmpty()) {
+            viewModelScope.launch {
+                preferencesRepository.mergeUnlockedBadges(evaluated.newlyUnlockedTimestamps)
+            }
+        }
+        evaluated
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), GamificationState())
 
     val capsuleState: StateFlow<CapsuleUiState> = _timeframe
         .flatMapLatest { filter ->
@@ -300,6 +324,18 @@ class FrostCapsuleViewModel(
     fun clearCloudAccountPreservingLocal() {
         viewModelScope.launch {
             preferencesRepository.clearCloudIdentityPreservingLocalData()
+        }
+    }
+
+    fun saveProfileAndAvatar(
+        displayName: String,
+        vibeTag: String,
+        shapeId: Int,
+        hueIndex: Int,
+        frameId: Int
+    ) {
+        viewModelScope.launch {
+            preferencesRepository.saveProfileAndAvatar(displayName, vibeTag, shapeId, hueIndex, frameId)
         }
     }
 

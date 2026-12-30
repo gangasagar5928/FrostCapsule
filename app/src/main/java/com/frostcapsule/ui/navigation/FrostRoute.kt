@@ -40,6 +40,33 @@ object FrostRoute {
 
     val primaryTabs = setOf(TAB_CAPSULE, TAB_QUESTS, TAB_HISTORY, TAB_SETTINGS)
 
+    val allRoutes = listOf(
+        ONBOARDING_WELCOME,
+        ONBOARDING_PRIVACY,
+        ONBOARDING_PERMISSIONS,
+        ONBOARDING_APPS,
+        ONBOARDING_PROFILE,
+        TAB_CAPSULE,
+        TAB_QUESTS,
+        TAB_HISTORY,
+        TAB_SETTINGS,
+        CAPSULE_SONG_PATTERN,
+        CAPSULE_ARTIST_PATTERN,
+        CAPSULE_CALENDAR,
+        CAPSULE_WRAPPED,
+        CAPSULE_LIVE,
+        QUESTS_CHALLENGES,
+        QUESTS_BADGES,
+        QUESTS_ARENA,
+        QUESTS_INVITE,
+        STORE_PRESETS,
+        STORE_PRO,
+        ACCOUNT_AUTH,
+        PRIVACY_AUDIT,
+        CLOUD_ACCOUNT_DATA,
+        ALLOWED_APPS
+    )
+
     fun isPrimaryTab(route: String?): Boolean = route in primaryTabs
 
     fun isOnboarding(route: String?): Boolean = route?.startsWith("onboarding/") == true

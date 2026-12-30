@@ -1,8 +1,5 @@
 package com.frostcapsule.ui.screens
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,35 +18,33 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.frostcapsule.data.model.BackdropTheme
+import com.frostcapsule.data.model.FrostAvatarConfig
 import com.frostcapsule.data.model.UserPreferencesState
+import com.frostcapsule.ui.components.CrystalAvatarBadge
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.GlassShaderParams
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -59,48 +54,46 @@ fun SettingsScreen(
     glassParams: GlassShaderParams,
     onSelectTheme: (BackdropTheme) -> Unit,
     onUpdateGlassTuning: (Float, Float, Float) -> Unit,
+    onOpenStore: () -> Unit = {},
+    onOpenPro: () -> Unit = {},
+    onOpenAuth: () -> Unit = {},
+    onOpenPrivacyAudit: () -> Unit = {},
+    onOpenCloudData: () -> Unit = {},
     onEditAllowedApps: () -> Unit,
-    onExportJson: suspend () -> String,
-    onWipeAllData: () -> Unit,
-    onClearCloudAccount: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var confirmWipe by remember { mutableStateOf(false) }
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                runCatching {
-                    val json = onExportJson()
-                    withContext(Dispatchers.IO) {
-                        val stream = context.contentResolver.openOutputStream(uri)
-                            ?: throw IOException("Unable to open export stream")
-                        stream.use { out ->
-                            out.write(json.toByteArray(Charsets.UTF_8))
-                        }
-                    }
-                }.onSuccess {
-                    Toast.makeText(context, "Exported FrostCapsule JSON", Toast.LENGTH_SHORT).show()
-                }.onFailure {
-                    Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    val avatar = FrostAvatarConfig(prefs.avatarShapeId, prefs.avatarHueIndex, prefs.avatarFrameId)
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Settings & Glass Lab", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Text("Settings & Studio", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+        }
+
+        item {
+            CrystalFrostCard(
+                params = glassParams,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAuth)
+            ) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CrystalAvatarBadge(config = avatar, size = 54.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(prefs.displayName, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(
+                            if (prefs.cloudUserId == null) "Guest Mode · Offline Core" else "Linked Account",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFFF8BA7)
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color(0xCCFFFFFF))
+                }
+            }
         }
 
         item {
@@ -131,7 +124,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text("Index of Refraction (IOR): ${"%.2f".format(prefs.ior)}", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Slider(
                         value = prefs.ior,
@@ -160,95 +153,49 @@ fun SettingsScreen(
         }
 
         item {
-            CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Allowed Apps & Listener", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text(
-                        "$allowedCount app(s) permitted. Non-allowlisted notifications are dropped before reading.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9C5CC)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onEditAllowedApps,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5E7E))
-                    ) {
-                        Text("Manage Allowed Apps", color = Color.White)
-                    }
-                }
-            }
+            SettingsNavRow(Icons.Rounded.Palette, "Frost Store & Themes", "4 built-in + Store previews", glassParams, onOpenStore)
         }
-
         item {
-            CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Online Ecosystem & Account (Opt-In)", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (prefs.cloudUserId == null) {
-                            "Guest Mode active (Offline-first). Local ID: ${prefs.localProfileId.take(8)}…\nFrost Arena, Cloud Sync, and Frost Store stay off until opted in (Phase 2)."
-                        } else {
-                            "Linked Cloud ID: ${prefs.cloudUserId}\nDeleting cloud data never removes local offline listening history."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9C5CC)
-                    )
-                    if (prefs.cloudUserId != null) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = onClearCloudAccount) {
-                            Text("Delete Cloud Link (Keep Offline Data)", color = Color(0xFFFF8BA7))
-                        }
-                    }
-                }
-            }
+            SettingsNavRow(Icons.Rounded.WorkspacePremium, "FrostCapsule Pro", "Free vs Pro roadmap", glassParams, onOpenPro)
         }
-
         item {
-            CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Privacy Audit & Data Control", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "• Offline-first core (0 background telemetry)\n• No QUERY_ALL_PACKAGES / ACCESS_NETWORK_STATE\n• Raw notifications never uploaded",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9C5CC)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row {
-                        Button(
-                            onClick = { exportLauncher.launch("frostcapsule-listening-export.json") },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0x44FFFFFF))
-                        ) {
-                            Text("Export JSON", color = Color.White)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        OutlinedButton(onClick = { confirmWipe = true }) {
-                            Text("Wipe Data", color = Color(0xFFFF8BA7))
-                        }
-                    }
-                }
-            }
+            SettingsNavRow(Icons.Rounded.Apps, "Allowed Apps ($allowedCount)", "Music players & KDE Connect", glassParams, onEditAllowedApps)
+        }
+        item {
+            SettingsNavRow(Icons.Rounded.Security, "Privacy & Restricted Setting Audit", "Inspect permissions & listener", glassParams, onOpenPrivacyAudit)
+        }
+        item {
+            SettingsNavRow(Icons.Rounded.Storage, "Data Export, Wipe & Cloud", "JSON export & account unlink", glassParams, onOpenCloudData)
+        }
+        item {
+            SettingsNavRow(Icons.Rounded.AccountCircle, "Account & Online Sync", "Guest active · Phase 2 preview", glassParams, onOpenAuth)
         }
     }
+}
 
-    if (confirmWipe) {
-        AlertDialog(
-            onDismissRequest = { confirmWipe = false },
-            title = { Text("Wipe Local Listening History?") },
-            text = { Text("Removes all saved plays and minutes locally. Your allowed apps list and theme settings stay intact.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onWipeAllData()
-                    confirmWipe = false
-                }) {
-                    Text("Wipe", color = Color(0xFFFF5E7E))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmWipe = false }) {
-                    Text("Cancel")
-                }
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    glassParams: GlassShaderParams,
+    onClick: () -> Unit
+) {
+    CrystalFrostCard(
+        params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = Color(0xFFFF8BA7))
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
             }
-        )
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color(0x99FFFFFF))
+        }
     }
 }
