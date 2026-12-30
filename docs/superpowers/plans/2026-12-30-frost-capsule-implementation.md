@@ -12,12 +12,13 @@
 
 ## Global Constraints
 
-- `minSdk = 33`, `compileSdk = 35`, `targetSdk = 35` (native AGSL `RuntimeShader` + `RenderEffect` on Android 14).
-- Omit `android.permission.INTERNET`, `android.permission.ACCESS_NETWORK_STATE`, and `android.permission.QUERY_ALL_PACKAGES` from `AndroidManifest.xml`.
-- Line-1 allowlist guard: discard any notification or `MediaController` whose `packageName` is not in the user's allowlist before reading `extras`, `title`, `text`, or `MediaMetadata`.
+- `minSdk = 33`, `compileSdk = 35`, `targetSdk = 35` (native AGSL `RuntimeShader` + `RenderEffect` across API 33–35), with explicit `org.jetbrains.kotlin.plugin.compose` for Kotlin 2.1.0.
+- Allow standard `android.permission.INTERNET` strictly for opt-in online ecosystem services (disabled by default); omit `android.permission.ACCESS_NETWORK_STATE`, `android.permission.QUERY_ALL_PACKAGES`, advertising SDKs, and background telemetry.
+- Line-1 allowlist guard: discard any notification or `MediaController` whose `packageName` is not in the user's allowlist before reading `extras`, `title`, `text`, or `MediaMetadata`; never upload raw notification content.
 - Zero polling timers, zero coroutine ticker loops, zero `PARTIAL_WAKE_LOCK`; compute active duration strictly from `SystemClock.elapsedRealtime()` state-transition deltas.
 - Single global active playback arbiter: never double-count concurrent phone + KDE Connect playback for the same track; attribute matching concurrent streams to `SourceType.KDE_CONNECT`.
 - Two-tier `rememberGraphicsLayer()` capture so floating glass pills refract live scrolling content without recursive self-sampling.
+- Offline core must remain 100% functional without sign-in or internet, and cloud account deletion must preserve offline access.
 
 ## Review Focus
 
@@ -67,16 +68,19 @@
 @Config(sdk = [34])
 class PrivacyManifestTest {
     @Test
-    fun manifest_omitsNetworkAndQueryAllPackagesPermissions() {
+    fun manifest_allowsOptionalInternetAndOmitsInvasivePermissions() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val pkgInfo = context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.GET_PERMISSIONS
         )
         val requested = pkgInfo.requestedPermissions?.toSet().orEmpty()
-        assertFalse(Manifest.permission.INTERNET in requested)
+        assertTrue(Manifest.permission.INTERNET in requested)
         assertFalse(Manifest.permission.ACCESS_NETWORK_STATE in requested)
         assertFalse(Manifest.permission.QUERY_ALL_PACKAGES in requested)
+        assertFalse(Manifest.permission.READ_CONTACTS in requested)
+        assertFalse(Manifest.permission.READ_SMS in requested)
+        assertFalse(Manifest.permission.ACCESS_FINE_LOCATION in requested)
     }
 }
 ```
@@ -85,8 +89,9 @@ class PrivacyManifestTest {
   Run: `.\gradlew.bat :app:testDebugUnitTest --tests "com.frostcapsule.PrivacyManifestTest"`
   Expected: FAIL (missing `AndroidManifest.xml` / `FrostCapsuleApp`).
 
-- [ ] **Step 5: Create `AndroidManifest.xml` and `FrostCapsuleApp.kt`**
-  - `AndroidManifest.xml`: declare `<queries>` with `ACTION_MAIN` + `CATEGORY_LAUNCHER`; omit `INTERNET`, `ACCESS_NETWORK_STATE`, `QUERY_ALL_PACKAGES`; declare `FrostCapsuleApp`, `RECEIVE_BOOT_COMPLETED` (for `BootRebindReceiver`), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (optional settings intent only).
+- [ ] **Step 5: Create `AndroidManifest.xml`, `OnlineEcosystemConfig.kt`, and `FrostCapsuleApp.kt`**
+  - `AndroidManifest.xml`: declare `<queries>` with `ACTION_MAIN` + `CATEGORY_LAUNCHER`; include `INTERNET` for opt-in services while omitting `ACCESS_NETWORK_STATE`, `QUERY_ALL_PACKAGES`, contacts/SMS/location; declare `FrostCapsuleApp`, `RECEIVE_BOOT_COMPLETED` (for `BootRebindReceiver`), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (optional settings intent only).
+  - `OnlineEcosystemConfig`: `data class OnlineEcosystemConfig(val onlineFeaturesEnabled: Boolean = false, val supabaseConfigured: Boolean = false)` (offline-first default = `false`, no background data collection).
   - `FrostCapsuleApp`: `Application` class initializing app container stub and calling `requestListenerRebind(context)`.
 
 - [ ] **Step 6: Run test and verify it passes**
@@ -102,14 +107,16 @@ git commit -m "chore: scaffold FrostCapsule Android 14 project with zero-network
 
 ---
 
-### Task 2: Local Storage (Room Database, DAOs, Streak Math, Preferences & JSON Export)
+### Task 2: Local Storage (Room Database, Migrations, Identity, Aggregates, Preferences & JSON Export)
 
 **Files:**
 - Create: `app/src/main/java/com/frostcapsule/data/model/Enums.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/model/ListeningSessionEntity.kt`
+- Create: `app/src/main/java/com/frostcapsule/data/model/DailyAggregateEntity.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/model/AllowedAppEntity.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/model/CapsuleStatsModels.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/local/ListeningSessionDao.kt`
+- Create: `app/src/main/java/com/frostcapsule/data/local/DailyAggregateDao.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/local/AllowedAppDao.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/local/FrostDatabase.kt`
 - Create: `app/src/main/java/com/frostcapsule/data/local/StreakCalculator.kt`
@@ -122,9 +129,12 @@ git commit -m "chore: scaffold FrostCapsule Android 14 project with zero-network
 **Interfaces:**
 - Produces:
   - `enum class SourceType { PHONE, KDE_CONNECT }`
+  - `enum class SyncState { LOCAL_ONLY, PENDING_SYNC, SYNCED }`
   - `enum class TimeframeFilter(val label: String, val daysBack: Int?)` (`TODAY`, `SEVEN_DAYS`, `THIRTY_DAYS`, `ALL_TIME`)
   - `enum class BackdropTheme(val displayName: String)` (`CRIMSON_WAVE`, `SAPPHIRE_DEEP`, `OBSIDIAN_AURORA`, `EMERALD_PRISM`)
-  - `ListeningSessionEntity(...)` & `AllowedAppEntity(packageName, displayLabel, addedAtEpochMs)`
+  - `ListeningSessionEntity(..., clientSessionUuid: String, syncState: SyncState)`, `DailyAggregateEntity(...)`, `AllowedAppEntity(packageName, displayLabel, addedAtEpochMs)`
+  - `FrostDatabase` with `exportSchema = true` (KSP `room.schemaLocation` configured in `app/build.gradle.kts`) and explicit `MIGRATION_1_2` migration scaffold/testability.
+  - `UserPreferencesRepository` preserving stable `localProfileId` (UUID), optional `cloudUserId: String?`, `cloudSyncEnabled: Boolean = false`, glass shader params, theme preset ID, and `clearCloudIdentityPreservingLocalData()`.
   - `ListeningSessionDao`: `insertOrUpdate(entity): Long`, `observeSummary(sinceEpochMs)`, `observeTopSongs(sinceEpochMs, limit)`, `observeTopArtists(sinceEpochMs, limit)`, `observeSourceBreakdown(sinceEpochMs)`, `observeHourlyHistogram(sinceEpochMs)`, `observeDistinctDayKeys(sinceEpochMs)`, `observeRecentSessions(sinceEpochMs, sourceFilter, query)`, `getAllOnce(): List<ListeningSessionEntity>`, `deleteById(id: Long)`, `deleteAll()`
   - `AllowedAppDao`: `observeAll(): Flow<List<AllowedAppEntity>>`, `getAllPackages(): List<String>`, `upsert(app)`, `deleteByPackage(packageName)`
   - `StreakCalculator.computeCurrentStreak(dayKeys: List<String>, today: LocalDate): Int`
@@ -270,6 +280,7 @@ git commit -m "feat: wire Android NotificationListenerService, MediaSession trac
 - Consumes: `BackdropTheme` (Task 2).
 - Produces:
   - `data class GlassShaderParams(val ior: Float = 1.52f, val refractionStrength: Float = 1.0f, val frostDiffusion: Float = 0.55f, val cornerRadiusDp: Float = 26f, val bevelWidthDp: Float = 18f)` with `sanitized()` clamping `ior` to `[1.10f, 2.00f]`, `refractionStrength` to `[0f, 2f]`, `frostDiffusion` to `[0f, 1f]`.
+  - `CrystalThemePreset` (`id`, `displayName`, `paletteStops`, `isBuiltIn`, `cachedJsonPath`) + `ThemePresetRepository` (loads offline built-in presets with local file cache hook for downloadable Frost Store presets).
   - `BackdropState` (`wallpaperLayer: GraphicsLayer`, `floatingUnderlayLayer: GraphicsLayer`) + `CompositionLocalProvider(LocalBackdropState)`
   - `@Composable fun LiquidBackdropCanvas(theme: BackdropTheme, modifier: Modifier, content: @Composable () -> Unit)`
   - `@Composable fun CrystalFrostCard(modifier: Modifier, params: GlassShaderParams, content: @Composable BoxScope.() -> Unit)` (refract `wallpaperLayer`)
@@ -330,10 +341,10 @@ git commit -m "feat: add AGSL Snell's Law Crystal Frost shader and two-tier Grap
   Expected: FAIL.
 
 - [ ] **Step 3: Implement `FrostCapsuleViewModel`, `SetupScreen`, `CapsuleScreen`, `CapsuleStoryPager`, `HistoryScreen`, `SettingsScreen`, and `MainActivity`**
-  - `SetupScreen`: Privacy Pledge (`0` network permissions, local DB, allowlist-only), Notification Access status + button (`Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS`), searchable App Allowlist Picker (Music apps & KDE Connect pinned first), Battery Optimization exemption shortcut (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`).
-  - `CapsuleScreen`: Live "Now Tracking" mini-pill (`Phone` vs `Laptop · KDE Connect`), floating Timeframe `CrystalFrostFloatingPill` (`Today`, `7D`, `30D`, `All`), Hero Capsule Card (total minutes, total plays, active streak, phone/laptop split), 5-card `HorizontalPager` Capsule Stories (*Listening Pulse*, *Top Songs*, *Top Artists*, *Cross-Device Mix*, *Listening Clock* 24h histogram), plus Top Songs & Top Artists sections.
+  - `SetupScreen`: Privacy Pledge (offline-first default, local DB, allowlist-only, raw notifications never uploaded), Notification Access status + button (`Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS`), searchable App Allowlist Picker (Music apps & KDE Connect pinned first), **optional** Battery Optimization exemption shortcut (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, never blocks onboarding), and **Guest-First** entry button alongside optional Account/Online Services link.
+  - `CapsuleScreen`: Top bar with Account/Guest status entry badge + Live "Now Tracking" mini-pill (`Phone` vs `Laptop · KDE Connect`), floating Timeframe `CrystalFrostFloatingPill` (`Today`, `7D`, `30D`, `All`), Hero Capsule Card (total minutes, total plays, active streak, phone/laptop split), 5-card `HorizontalPager` Capsule Stories (*Listening Pulse*, *Top Songs*, *Top Artists*, *Cross-Device Mix*, *Listening Clock* 24h histogram), plus Top Songs & Top Artists sections.
   - `HistoryScreen`: Scrollable play log / all songs / all artists underneath a floating search `CrystalFrostFloatingPill` + source filter chips (`All`, `Phone`, `Laptop · KDE Connect`) + delete single entry.
-  - `SettingsScreen`: Manage Allowed Apps, Crystal Frost Tuner (Backdrop Theme, Refraction Strength, IOR, Frost Diffusion with live glass preview card), Export JSON via SAF `ActivityResultContracts.CreateDocument("application/json")`, Wipe All Data confirmation dialog, Privacy Audit status card.
+  - `SettingsScreen`: Manage Allowed Apps, Crystal Frost Tuner (downloadable/cached `CrystalThemePreset` picker, Refraction Strength, IOR, Frost Diffusion with live glass preview card), Online Account & Sync section (Guest status, opt-in Supabase entry point, Delete Cloud Account keeping offline data intact), Export JSON via SAF `ActivityResultContracts.CreateDocument("application/json")`, Wipe All Data confirmation dialog, Privacy Audit status card.
   - `MainActivity`: Edge-to-edge (`enableEdgeToEdge()`), wraps root in `LiquidBackdropCanvas`, records scrollable page body into `floatingUnderlayLayer` while floating top pills & bottom navigation `CrystalFrostFloatingPill` hover above it.
 
 - [ ] **Step 4: Run full unit test suite & build debug APK**
@@ -351,6 +362,17 @@ git commit -m "feat: implement FrostCapsule UI screens, Spotify Capsule stories,
 
 ---
 
+---
+
+## Ecosystem Roadmap (Phase 2–7: Tasks 7–12, Subsequent Milestones)
+
+- **Task 7 (Phase 2 — Online Infrastructure):** Supabase Auth (Guest + Google + Email), PostgreSQL user profiles, opt-in cloud sync, RLS policies, cloud account deletion preserving offline usage.
+- **Task 8 (Phase 3 — Frost Arena):** Global weekly/monthly, friends, artist, and regional leaderboards driven by precomputed aggregate scores and server-side score validation.
+- **Task 9 (Phase 4 — Gamification):** Healthy-listening-capped XP & levels, daily/weekly challenges, badges, rank progression, seasonal rewards, shareable achievement cards.
+- **Task 10 (Phase 5 — Frost Store & Pro):** Downloadable `CrystalThemePreset` packs, custom wallpapers/shaders, profile cosmetics, advanced insights & story customization, Pro entitlements.
+- **Task 11 (Phase 6 — Payments & Revenue):** Google Play Billing (Pro Monthly ₹79 / Annual ₹499, one-time themes ₹29–149, voluntary support, disclosed affiliates, purchase restoration, expiry handling; payments never affect rankings).
+- **Task 12 (Phase 7 — Production Readiness):** Security audit, PostgreSQL indexing, API rate limits, monitoring, offline/online conflict handling, load testing, Play Store release prep.
+
 ## Plan Self-Review Summary
-- Spec coverage: All sections (Privacy/zero-internet, Line-1 allowlist, KDE Connect + MediaSession dual-path, Cross-package deduplication, Repeat-One loops, Room schema & DAOs, AGSL Snell's Law two-tier GraphicsLayer refraction, Capsule stories, History, Settings/Glass Lab) mapped 1:1 to Tasks 1–6.
+- Spec coverage: All Phase 1 requirements + Tasks 1–6 roadmap modifications (optional `INTERNET` with offline-first default, stable IDs/migrations/aggregates, auth-independent tracker, zero raw-notification upload, cacheable theme presets, guest-first onboarding + account entry) mapped 1:1 to Tasks 1–6, with Phases 2–7 cleanly staged in Tasks 7–12.
 - Every task includes TDD tests, exact interfaces, exact verification commands, and Review Focus edge cases.
