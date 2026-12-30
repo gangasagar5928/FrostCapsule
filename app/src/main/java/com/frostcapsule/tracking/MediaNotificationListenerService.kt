@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
@@ -19,13 +20,19 @@ import kotlinx.coroutines.launch
 
 class MediaNotificationListenerService : NotificationListenerService() {
 
+    private data class ControllerRegistration(
+        val controller: MediaController,
+        val callback: MediaController.Callback,
+        var hasEmittedValidSignal: Boolean = false
+    )
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var allowlistCollectorJob: Job? = null
 
     @Volatile
     private var allowedPackages: Set<String> = emptySet()
 
-    private val activeCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
+    private val activeCallbacks = mutableMapOf<MediaSession.Token, ControllerRegistration>()
     private var mediaSessionManager: MediaSessionManager? = null
     private var sessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
 
@@ -39,8 +46,13 @@ class MediaNotificationListenerService : NotificationListenerService() {
             appContainer.database.allowedAppDao().observeAll().collect { list ->
                 val updated = list.map { it.packageName }.toSet()
                 allowedPackages = updated
-                appContainer.trackerEngine.updateAllowedPackages(updated)
+                appContainer.trackerEngine.updateAllowedPackages(
+                    packages = updated,
+                    eventElapsedMs = SystemClock.elapsedRealtime(),
+                    eventEpochMs = System.currentTimeMillis()
+                )
                 refreshSessionsNow()
+                appContainer.refreshActiveSnapshot()
             }
         }
     }
@@ -60,11 +72,7 @@ class MediaNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        unregisterAllControllerCallbacks()
-        sessionsListener?.let { listener ->
-            runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(listener) }
-        }
-        sessionsListener = null
+        cleanupSessionsListener()
         appContainer.trackerEngine.onShutdownFlush(
             eventElapsedMs = SystemClock.elapsedRealtime(),
             eventEpochMs = System.currentTimeMillis()
@@ -78,9 +86,11 @@ class MediaNotificationListenerService : NotificationListenerService() {
         // Line-1 privacy gate: exit before inspecting any notification content
         if (posted.packageName !in allowedPackages) return
 
-        // Prefer active MediaSession for same package when available
-        val hasSessionController = activeCallbacks.keys.any { it.packageName == posted.packageName }
-        if (hasSessionController) return
+        // Only skip notification fallback if a MediaSession controller for this package actually emitted valid track data
+        val hasWorkingSession = activeCallbacks.values.any {
+            it.controller.packageName == posted.packageName && it.hasEmittedValidSignal
+        }
+        if (hasWorkingSession) return
 
         val signal = NotificationPlaybackExtractor.extract(
             sbn = posted,
@@ -97,8 +107,10 @@ class MediaNotificationListenerService : NotificationListenerService() {
         // Line-1 privacy gate
         if (removed.packageName !in allowedPackages) return
 
-        val hasSessionController = activeCallbacks.keys.any { it.packageName == removed.packageName }
-        if (hasSessionController) return
+        val hasWorkingSession = activeCallbacks.values.any {
+            it.controller.packageName == removed.packageName && it.hasEmittedValidSignal
+        }
+        if (hasWorkingSession) return
 
         appContainer.trackerEngine.onSourceRemoved(
             packageName = removed.packageName,
@@ -109,7 +121,7 @@ class MediaNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        unregisterAllControllerCallbacks()
+        cleanupSessionsListener()
         appContainer.trackerEngine.onShutdownFlush(
             eventElapsedMs = SystemClock.elapsedRealtime(),
             eventEpochMs = System.currentTimeMillis()
@@ -133,49 +145,66 @@ class MediaNotificationListenerService : NotificationListenerService() {
             .orEmpty()
             .filter { it.packageName in allowedPackages }
 
-        val allowedSet = allowedControllers.toSet()
-        val removed = activeCallbacks.keys.filter { it !in allowedSet }
-        for (controller in removed) {
-            activeCallbacks.remove(controller)?.let { callback ->
-                runCatching { controller.unregisterCallback(callback) }
+        val allowedTokens = allowedControllers.map { it.sessionToken }.toSet()
+        val removedTokens = activeCallbacks.keys.filter { it !in allowedTokens }
+        val removedPackages = mutableSetOf<String>()
+
+        for (token in removedTokens) {
+            val reg = activeCallbacks.remove(token) ?: continue
+            runCatching { reg.controller.unregisterCallback(reg.callback) }
+            removedPackages += reg.controller.packageName
+        }
+
+        // Only emit onSourceRemoved if no active controller remains for that package
+        for (pkg in removedPackages) {
+            if (activeCallbacks.values.none { it.controller.packageName == pkg }) {
+                appContainer.trackerEngine.onSourceRemoved(
+                    packageName = pkg,
+                    eventElapsedMs = SystemClock.elapsedRealtime(),
+                    eventEpochMs = System.currentTimeMillis()
+                )
             }
-            appContainer.trackerEngine.onSourceRemoved(
-                packageName = controller.packageName,
-                eventElapsedMs = SystemClock.elapsedRealtime(),
-                eventEpochMs = System.currentTimeMillis()
-            )
         }
 
         for (controller in allowedControllers) {
-            if (controller !in activeCallbacks) {
+            val token = controller.sessionToken
+            if (token !in activeCallbacks) {
+                lateinit var reg: ControllerRegistration
                 val callback = object : MediaController.Callback() {
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
-                        emitFromController(controller)
+                        emitFromController(reg)
                     }
 
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
-                        emitFromController(controller)
+                        emitFromController(reg)
                     }
 
                     override fun onSessionDestroyed() {
-                        activeCallbacks.remove(controller)
-                        appContainer.trackerEngine.onSourceRemoved(
-                            packageName = controller.packageName,
-                            eventElapsedMs = SystemClock.elapsedRealtime(),
-                            eventEpochMs = System.currentTimeMillis()
-                        )
+                        activeCallbacks.remove(token)
+                        val pkg = controller.packageName
+                        if (activeCallbacks.values.none { it.controller.packageName == pkg }) {
+                            appContainer.trackerEngine.onSourceRemoved(
+                                packageName = pkg,
+                                eventElapsedMs = SystemClock.elapsedRealtime(),
+                                eventEpochMs = System.currentTimeMillis()
+                            )
+                        }
                         appContainer.refreshActiveSnapshot()
                     }
                 }
-                activeCallbacks[controller] = callback
-                controller.registerCallback(callback)
-                emitFromController(controller)
+                reg = ControllerRegistration(controller, callback)
+                runCatching {
+                    controller.registerCallback(callback)
+                    activeCallbacks[token] = reg
+                    emitFromController(reg)
+                }
             }
         }
         appContainer.refreshActiveSnapshot()
     }
 
-    private fun emitFromController(controller: MediaController) {
+    private fun emitFromController(reg: ControllerRegistration) {
+        val controller = reg.controller
         val pkg = controller.packageName
         if (pkg !in allowedPackages) return
         val metadata = controller.metadata ?: return
@@ -184,12 +213,14 @@ class MediaNotificationListenerService : NotificationListenerService() {
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
         if (title.isEmpty()) return
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()
+            .takeUnless { it.isNullOrBlank() }
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.trim().orEmpty()
         val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim().orEmpty()
         val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
         val isPlaying = state.state == PlaybackState.STATE_PLAYING
         val position = state.position.takeIf { it >= 0L }
 
+        reg.hasEmittedValidSignal = true
         appContainer.trackerEngine.onPlaybackSignal(
             PlaybackSignal(
                 packageName = pkg,
@@ -207,10 +238,14 @@ class MediaNotificationListenerService : NotificationListenerService() {
         appContainer.refreshActiveSnapshot()
     }
 
-    private fun unregisterAllControllerCallbacks() {
-        for ((controller, callback) in activeCallbacks) {
-            runCatching { controller.unregisterCallback(callback) }
+    private fun cleanupSessionsListener() {
+        for (reg in activeCallbacks.values) {
+            runCatching { reg.controller.unregisterCallback(reg.callback) }
         }
         activeCallbacks.clear()
+        sessionsListener?.let { listener ->
+            runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(listener) }
+        }
+        sessionsListener = null
     }
 }

@@ -46,7 +46,10 @@ import com.frostcapsule.data.model.BackdropTheme
 import com.frostcapsule.data.model.UserPreferencesState
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.GlassShaderParams
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,8 +76,12 @@ fun SettingsScreen(
             scope.launch {
                 runCatching {
                     val json = onExportJson()
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri)
+                            ?: throw IOException("Unable to open export stream")
+                        stream.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        }
                     }
                 }.onSuccess {
                     Toast.makeText(context, "Exported FrostCapsule JSON", Toast.LENGTH_SHORT).show()

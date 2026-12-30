@@ -7,7 +7,8 @@ data class NormalizedTrackKey(
 
 object TrackMetadataNormalizer {
 
-    private val FEAT_REGEX = Regex("""\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s+[^\)\]]+[\)\]]""", RegexOption.IGNORE_CASE)
+    private val BRACKET_FEAT_REGEX = Regex("""\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s+[^\)\]]+[\)\]]""", RegexOption.IGNORE_CASE)
+    private val TRAILING_FEAT_REGEX = Regex("""\s+(?:feat\.?|ft\.?|featuring)\s+.+$""", RegexOption.IGNORE_CASE)
     private val MULTI_SPACE_REGEX = Regex("""\s+""")
     private val DASH_SEPARATORS = listOf(" — ", " – ", " - ")
 
@@ -32,7 +33,8 @@ object TrackMetadataNormalizer {
 
     fun normalizeKey(title: String, artist: String): NormalizedTrackKey {
         val normTitle = title
-            .replace(FEAT_REGEX, "")
+            .replace(BRACKET_FEAT_REGEX, "")
+            .replace(TRAILING_FEAT_REGEX, "")
             .lowercase()
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()

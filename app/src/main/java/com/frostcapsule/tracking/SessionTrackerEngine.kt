@@ -39,8 +39,30 @@ class SessionTrackerEngine(
         val packageStates: MutableMap<String, Boolean> = mutableMapOf()
     )
 
-    fun updateAllowedPackages(packages: Set<String>) {
-        allowedPackages = packages.toSet()
+    fun updateAllowedPackages(
+        packages: Set<String>,
+        eventElapsedMs: Long? = null,
+        eventEpochMs: Long? = null
+    ) {
+        val updated = packages.toSet()
+        allowedPackages = updated
+        synchronized(lock) {
+            val current = active ?: return
+            val elapsed = eventElapsedMs ?: current.lastTickElapsedMs
+            val epoch = eventEpochMs ?: current.lastEventEpochMs
+            val revoked = current.packageStates.keys.filter { it !in updated }
+            if (revoked.isEmpty()) return
+            advanceClock(current, elapsed, epoch)
+            revoked.forEach { current.packageStates.remove(it) }
+            if (current.packageStates.isEmpty()) {
+                finalizeCurrent(epoch)
+            } else {
+                current.isPlaying = current.packageStates.values.any { it }
+                if (!current.isPlaying) {
+                    current.lastPausedElapsedMs = elapsed
+                }
+            }
+        }
     }
 
     fun onPlaybackSignal(signal: PlaybackSignal) {
@@ -70,10 +92,17 @@ class SessionTrackerEngine(
             if (current.key == incomingKey) {
                 handleSameTrackSignal(current, signal, resolvedTitle, resolvedArtist)
             } else {
-                // Different track: only switch if incoming is actively playing
+                // Different track: switch if incoming is playing; if paused, clear this package from current
                 if (signal.isPlaying) {
                     finalizeCurrent(signal.eventEpochMs)
                     active = createSession(signal, incomingKey, resolvedTitle, resolvedArtist)
+                } else if (signal.packageName in current.packageStates) {
+                    current.packageStates[signal.packageName] = false
+                    val anyPlaying = current.packageStates.values.any { it }
+                    if (current.isPlaying && !anyPlaying) {
+                        current.lastPausedElapsedMs = signal.eventElapsedMs
+                    }
+                    current.isPlaying = anyPlaying
                 }
             }
         }
@@ -159,9 +188,13 @@ class SessionTrackerEngine(
             current.isPlaying &&
             signal.positionMs == null &&
             !signal.isFromMediaSession &&
-            current.durationMs > 0L &&
-            (signal.eventElapsedMs - current.sessionStartElapsedMs) >=
-            (current.durationMs * 0.90).toLong().coerceAtLeast(60_000L)
+            when {
+                current.durationMs > 0L ->
+                    current.accumulatedMs >= (current.durationMs * 0.85).toLong().coerceAtLeast(60_000L)
+                signal.packageName == KDE_CONNECT_PACKAGE ->
+                    current.accumulatedMs >= 180_000L
+                else -> false
+            }
 
         if (isPositionRollover || isNotificationReplayRollover) {
             finalizeCurrent(signal.eventEpochMs)
@@ -192,8 +225,8 @@ class SessionTrackerEngine(
             current.lastPausedElapsedMs = null
         }
         current.isPlaying = anyPlaying
-        current.lastTickElapsedMs = signal.eventElapsedMs
-        current.lastEventEpochMs = signal.eventEpochMs
+        current.lastTickElapsedMs = max(current.lastTickElapsedMs, signal.eventElapsedMs)
+        current.lastEventEpochMs = max(current.lastEventEpochMs, signal.eventEpochMs)
     }
 
     private fun createSession(
@@ -228,6 +261,10 @@ class SessionTrackerEngine(
     }
 
     private fun advanceClock(session: ActiveSession, eventElapsedMs: Long, eventEpochMs: Long) {
+        if (eventElapsedMs <= session.lastTickElapsedMs) {
+            session.lastEventEpochMs = max(session.lastEventEpochMs, eventEpochMs)
+            return
+        }
         if (session.isPlaying) {
             val rawDelta = (eventElapsedMs - session.lastTickElapsedMs).coerceAtLeast(0L)
             val maxSegment = if (session.durationMs > 0L) {
@@ -238,7 +275,7 @@ class SessionTrackerEngine(
             session.accumulatedMs += rawDelta.coerceAtMost(maxSegment)
         }
         session.lastTickElapsedMs = eventElapsedMs
-        session.lastEventEpochMs = eventEpochMs
+        session.lastEventEpochMs = max(session.lastEventEpochMs, eventEpochMs)
     }
 
     private fun finalizeCurrent(endedAtEpochMs: Long) {

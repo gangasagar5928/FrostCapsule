@@ -1,5 +1,6 @@
 package com.frostcapsule.ui.glass
 
+import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import androidx.compose.foundation.background
@@ -29,6 +30,32 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.frostcapsule.R
+
+object ShaderSourceCache {
+    @Volatile
+    private var crystalFrostSource: String? = null
+
+    @Volatile
+    private var liquidBackdropSource: String? = null
+
+    fun crystalFrost(context: Context): String =
+        crystalFrostSource ?: synchronized(this) {
+            crystalFrostSource ?: context.resources
+                .openRawResource(R.raw.crystal_frost)
+                .bufferedReader()
+                .use { it.readText() }
+                .also { crystalFrostSource = it }
+        }
+
+    fun liquidBackdrop(context: Context): String =
+        liquidBackdropSource ?: synchronized(this) {
+            liquidBackdropSource ?: context.resources
+                .openRawResource(R.raw.liquid_backdrop)
+                .bufferedReader()
+                .use { it.readText() }
+                .also { liquidBackdropSource = it }
+        }
+}
 
 @Composable
 fun CrystalFrostCard(
@@ -73,9 +100,7 @@ private fun CrystalFrostSurface(
     val safeParams = remember(params) { params.sanitized() }
     val density = LocalDensity.current
     val context = LocalContext.current
-    val shaderSource = remember {
-        context.resources.openRawResource(R.raw.crystal_frost).bufferedReader().use { it.readText() }
-    }
+    val shaderSource = remember { ShaderSourceCache.crystalFrost(context) }
     val runtimeShader = remember(shaderSource) { RuntimeShader(shaderSource) }
 
     var rootPos by remember { mutableStateOf(Offset.Zero) }

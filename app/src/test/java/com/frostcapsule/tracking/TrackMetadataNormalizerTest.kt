@@ -29,7 +29,9 @@ class TrackMetadataNormalizerTest {
     fun normalizeKey_stripsFeaturingAndExtraWhitespace() {
         val a = TrackMetadataNormalizer.normalizeKey("Midnight City (feat. M83)", "  M83  ")
         val b = TrackMetadataNormalizer.normalizeKey("midnight   city", "m83")
+        val c = TrackMetadataNormalizer.normalizeKey("Midnight City feat. M83", "M83")
         assertEquals(a, b)
+        assertEquals(a, c)
         assertEquals("midnight city", a.normalizedTitle)
         assertEquals("m83", a.normalizedArtist)
     }

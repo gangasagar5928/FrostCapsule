@@ -43,9 +43,7 @@ fun LiquidBackdropCanvas(
 ) {
     val context = LocalContext.current
     val preset = remember(theme) { ThemePresetRepository.presetFor(theme) }
-    val shaderSource = remember {
-        context.resources.openRawResource(R.raw.liquid_backdrop).bufferedReader().use { it.readText() }
-    }
+    val shaderSource = remember { ShaderSourceCache.liquidBackdrop(context) }
     val runtimeShader = remember(shaderSource) { RuntimeShader(shaderSource) }
 
     val transition = rememberInfiniteTransition(label = "backdrop_wave")

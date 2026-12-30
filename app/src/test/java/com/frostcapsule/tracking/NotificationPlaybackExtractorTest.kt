@@ -87,4 +87,43 @@ class NotificationPlaybackExtractorTest {
 
         assertNull(signal)
     }
+
+    @Test
+    fun substringWordLikeDisplayOrPlaylist_doesNotTriggerFalseMediaSignal() {
+        val notification = Notification.Builder(context, "status")
+            .setContentTitle("Display connected")
+            .setContentText("Syncing playlist")
+            .addAction(Notification.Action.Builder(null, "Display", dummyPendingIntent()).build())
+            .build()
+
+        val signal = NotificationPlaybackExtractor.extract(
+            packageName = "org.kde.kdeconnect_tp",
+            notification = notification,
+            elapsedMs = 1_000L,
+            epochMs = 2_000L
+        )
+
+        assertNull(signal)
+    }
+
+    @Test
+    fun kdeConnectNotification_withLocalizedActionAndOngoingTransport_extractsPlayingSignal() {
+        val notification = Notification.Builder(context, "media")
+            .setContentTitle("Starboy")
+            .setContentText("The Weeknd")
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Pausa", dummyPendingIntent()).build())
+            .build()
+
+        val signal = NotificationPlaybackExtractor.extract(
+            packageName = "org.kde.kdeconnect_tp",
+            notification = notification,
+            elapsedMs = 1_000L,
+            epochMs = 2_000L
+        )
+
+        assertNotNull(signal)
+        assertTrue(signal!!.isPlaying)
+    }
 }

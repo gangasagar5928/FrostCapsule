@@ -3,8 +3,10 @@ package com.frostcapsule.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.frostcapsule.data.local.AllowedAppDao
 import com.frostcapsule.data.local.DailyAggregateDao
+import com.frostcapsule.data.local.FrostDatabase
 import com.frostcapsule.data.local.ListeningJsonExporter
 import com.frostcapsule.data.local.ListeningSessionDao
 import com.frostcapsule.data.local.StreakCalculator
@@ -19,8 +21,8 @@ import com.frostcapsule.data.model.TopSongProjection
 import com.frostcapsule.data.model.UserPreferencesState
 import com.frostcapsule.tracking.ActiveTrackSnapshot
 import com.frostcapsule.tracking.InstalledAppInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -79,6 +82,7 @@ class FrostCapsuleViewModel(
     private val preferencesRepository: UserPreferencesRepository,
     activeTrackFlow: StateFlow<ActiveTrackSnapshot?>,
     private val installedAppsLoader: suspend () -> List<InstalledAppInfo>,
+    private val database: FrostDatabase? = null,
     private val nowEpochMsProvider: () -> Long = { System.currentTimeMillis() },
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val zoneId: ZoneId = ZoneId.systemDefault()
@@ -108,8 +112,8 @@ class FrostCapsuleViewModel(
             val sinceMs = sinceEpochFor(filter)
             combine(
                 sessionDao.observeSummary(sinceMs),
-                sessionDao.observeTopSongs(sinceMs, 10),
-                sessionDao.observeTopArtists(sinceMs, 10),
+                sessionDao.observeTopSongs(sinceMs, sourceFilter = null, limit = 10),
+                sessionDao.observeTopArtists(sinceMs, sourceFilter = null, limit = 10),
                 sessionDao.observeSourceBreakdown(sinceMs),
                 sessionDao.observeHourlyHistogram(sinceMs),
                 sessionDao.observeActiveDayKeys(),
@@ -168,25 +172,27 @@ class FrostCapsuleViewModel(
         _timeframe,
         _historyQuery,
         _historySourceFilter
-    ) { tf, query, source -> Triple(tf, query.trim(), source) }
-        .flatMapLatest { (tf, query, source) ->
+    ) { tf, rawQuery, source -> Triple(tf, rawQuery, source) }
+        .flatMapLatest { (tf, rawQuery, source) ->
             val sinceMs = sinceEpochFor(tf)
+            val trimmed = rawQuery.trim()
+            val sourceName = source?.name
             combine(
-                sessionDao.observeRecentSessions(sinceMs, source?.name, query),
-                sessionDao.observeTopSongs(sinceMs, 100),
-                sessionDao.observeTopArtists(sinceMs, 100)
+                sessionDao.observeRecentSessions(sinceMs, sourceName, trimmed),
+                sessionDao.observeTopSongs(sinceMs, sourceName, 100),
+                sessionDao.observeTopArtists(sinceMs, sourceName, 100)
             ) { sessions, songs, artists ->
-                val filteredSongs = if (query.isEmpty()) songs else {
+                val filteredSongs = if (trimmed.isEmpty()) songs else {
                     songs.filter {
-                        it.trackTitle.contains(query, ignoreCase = true) ||
-                            it.artistName.contains(query, ignoreCase = true)
+                        it.trackTitle.contains(trimmed, ignoreCase = true) ||
+                            it.artistName.contains(trimmed, ignoreCase = true)
                     }
                 }
-                val filteredArtists = if (query.isEmpty()) artists else {
-                    artists.filter { it.artistName.contains(query, ignoreCase = true) }
+                val filteredArtists = if (trimmed.isEmpty()) artists else {
+                    artists.filter { it.artistName.contains(trimmed, ignoreCase = true) }
                 }
                 HistoryUiState(
-                    query = query,
+                    query = rawQuery,
                     sourceFilter = source,
                     sessions = sessions,
                     allSongs = filteredSongs,
@@ -238,7 +244,18 @@ class FrostCapsuleViewModel(
 
     fun deleteSession(id: Long) {
         viewModelScope.launch {
-            sessionDao.deleteById(id)
+            val block: suspend () -> Unit = {
+                val target = sessionDao.getById(id)
+                if (target != null) {
+                    sessionDao.deleteById(id)
+                    dailyAggregateDao.recomputeForDay(target.dayKey, nowEpochMsProvider())
+                }
+            }
+            if (database != null) {
+                database.withTransaction { block() }
+            } else {
+                block()
+            }
         }
     }
 
@@ -260,16 +277,23 @@ class FrostCapsuleViewModel(
         }
     }
 
-    suspend fun exportListeningJson(): String {
+    suspend fun exportListeningJson(): String = withContext(Dispatchers.IO) {
         val sessions = sessionDao.getAllOnce()
         val exportedIso = Instant.ofEpochMilli(nowEpochMsProvider()).toString()
-        return ListeningJsonExporter.toJson(sessions, exportedIso)
+        ListeningJsonExporter.toJson(sessions, exportedIso)
     }
 
     fun wipeAllData() {
         viewModelScope.launch {
-            sessionDao.deleteAll()
-            dailyAggregateDao.deleteAll()
+            val block: suspend () -> Unit = {
+                sessionDao.deleteAll()
+                dailyAggregateDao.deleteAll()
+            }
+            if (database != null) {
+                database.withTransaction { block() }
+            } else {
+                block()
+            }
         }
     }
 
@@ -289,9 +313,7 @@ class FrostCapsuleViewModel(
     }
 
     class Factory(
-        private val sessionDao: ListeningSessionDao,
-        private val dailyAggregateDao: DailyAggregateDao,
-        private val allowedAppDao: AllowedAppDao,
+        private val database: FrostDatabase,
         private val preferencesRepository: UserPreferencesRepository,
         private val activeTrackFlow: StateFlow<ActiveTrackSnapshot?>,
         private val installedAppsLoader: suspend () -> List<InstalledAppInfo>
@@ -299,12 +321,13 @@ class FrostCapsuleViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return FrostCapsuleViewModel(
-                sessionDao = sessionDao,
-                dailyAggregateDao = dailyAggregateDao,
-                allowedAppDao = allowedAppDao,
+                sessionDao = database.listeningSessionDao(),
+                dailyAggregateDao = database.dailyAggregateDao(),
+                allowedAppDao = database.allowedAppDao(),
                 preferencesRepository = preferencesRepository,
                 activeTrackFlow = activeTrackFlow,
-                installedAppsLoader = installedAppsLoader
+                installedAppsLoader = installedAppsLoader,
+                database = database
             ) as T
         }
     }

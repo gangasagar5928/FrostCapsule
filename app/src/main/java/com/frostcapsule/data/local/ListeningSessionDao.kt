@@ -15,8 +15,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ListeningSessionDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: ListeningSessionEntity): Long
+
+    @Query("SELECT * FROM listening_sessions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ListeningSessionEntity?
 
     @Query(
         """
@@ -40,16 +43,20 @@ interface ListeningSessionDao {
             normalizedArtist,
             COALESCE(SUM(CASE WHEN countedAsPlay = 1 THEN 1 ELSE 0 END), 0) AS playCount,
             COALESCE(SUM(listenedMs), 0) AS totalListenedMs,
-            MAX(CASE WHEN sourceType = 'KDE_CONNECT' THEN 'KDE_CONNECT' ELSE 'PHONE' END) AS primarySource
+            CASE
+                WHEN SUM(CASE WHEN sourceType = 'KDE_CONNECT' THEN 1 ELSE 0 END) > 0 THEN 'KDE_CONNECT'
+                ELSE 'PHONE'
+            END AS primarySource
         FROM listening_sessions
         WHERE startedAtEpochMs >= :sinceEpochMs
+          AND (:sourceFilter IS NULL OR sourceType = :sourceFilter)
         GROUP BY normalizedTitle, normalizedArtist
         HAVING playCount > 0 OR totalListenedMs > 0
         ORDER BY totalListenedMs DESC, playCount DESC
         LIMIT :limit
         """
     )
-    fun observeTopSongs(sinceEpochMs: Long, limit: Int): Flow<List<TopSongProjection>>
+    fun observeTopSongs(sinceEpochMs: Long, sourceFilter: String?, limit: Int): Flow<List<TopSongProjection>>
 
     @Query(
         """
@@ -60,13 +67,15 @@ interface ListeningSessionDao {
             COALESCE(SUM(listenedMs), 0) AS totalListenedMs,
             MIN(trackTitle) AS sampleTrack
         FROM listening_sessions
-        WHERE startedAtEpochMs >= :sinceEpochMs AND normalizedArtist != ''
+        WHERE startedAtEpochMs >= :sinceEpochMs
+          AND normalizedArtist != ''
+          AND (:sourceFilter IS NULL OR sourceType = :sourceFilter)
         GROUP BY normalizedArtist
         ORDER BY totalListenedMs DESC, playCount DESC
         LIMIT :limit
         """
     )
-    fun observeTopArtists(sinceEpochMs: Long, limit: Int): Flow<List<TopArtistProjection>>
+    fun observeTopArtists(sinceEpochMs: Long, sourceFilter: String?, limit: Int): Flow<List<TopArtistProjection>>
 
     @Query(
         """

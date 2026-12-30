@@ -163,4 +163,72 @@ class SessionTrackerEngineTest {
         assertEquals(600_000L, emitted[0].listenedMs)
         assertNull(engine.currentSnapshot())
     }
+
+    @Test
+    fun outOfOrderElapsedTimestamp_doesNotRewindClockOrInflateMinutes() {
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "ClockTrack", "Artist", "", true, 200_000L, 0L, true, 100_000L, 100_000L)
+        )
+        // Out-of-order earlier elapsed timestamp arrives (40_000L < 100_000L)
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "ClockTrack", "Artist", "", true, 200_000L, 5_000L, true, 40_000L, 90_000L)
+        )
+        engine.onShutdownFlush(eventElapsedMs = 110_000L, eventEpochMs = 110_000L)
+
+        assertEquals(1, emitted.size)
+        assertEquals(10_000L, emitted[0].listenedMs)
+    }
+
+    @Test
+    fun revokingAllowedPackage_flushesGhostSessionImmediately() {
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "Ghost", "Artist", "", true, 200_000L, 0L, true, 0L, 0L)
+        )
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "Ghost", "Artist", "", true, 200_000L, 35_000L, true, 35_000L, 35_000L)
+        )
+        engine.updateAllowedPackages(setOf("org.kde.kdeconnect_tp"), eventElapsedMs = 35_000L, eventEpochMs = 35_000L)
+
+        assertNull(engine.currentSnapshot())
+        assertEquals(1, emitted.size)
+        assertEquals(35_000L, emitted[0].listenedMs)
+    }
+
+    @Test
+    fun samePackageSwitchingToPausedDifferentTrack_pausesActiveTrackInsteadOfAccruing() {
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "Track A", "Artist", "", true, 200_000L, 0L, true, 0L, 0L)
+        )
+        // Same package emits paused signal for Track B at 20s
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "Track B", "Artist", "", false, 200_000L, 0L, true, 20_000L, 20_000L)
+        )
+        // Shutdown 40s later: Track A must stay at 20s, not 60s
+        engine.onShutdownFlush(eventElapsedMs = 60_000L, eventEpochMs = 60_000L)
+
+        assertEquals(1, emitted.size)
+        assertEquals(20_000L, emitted[0].listenedMs)
+    }
+
+    @Test
+    fun notificationReplayRollover_usesAccumulatedPlayTimeNotWallClockPauseGap() {
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "LongMix", "DJ", "", true, 100_000L, 0L, true, 0L, 0L)
+        )
+        engine.onPlaybackSignal(
+            PlaybackSignal("org.kde.kdeconnect_tp", "LongMix", "DJ", "", false, 0L, null, false, 20_000L, 20_000L)
+        )
+        // Pause Spotify too for 90s
+        engine.onPlaybackSignal(
+            PlaybackSignal("com.spotify.music", "LongMix", "DJ", "", false, 100_000L, 20_000L, true, 20_000L, 20_000L)
+        )
+        // Resume via KDE notification at 110s (wall-clock > 85s, but played time only 20s -> must NOT split!)
+        engine.onPlaybackSignal(
+            PlaybackSignal("org.kde.kdeconnect_tp", "LongMix", "DJ", "", true, 0L, null, false, 110_000L, 110_000L)
+        )
+        engine.onShutdownFlush(eventElapsedMs = 135_000L, eventEpochMs = 135_000L)
+
+        assertEquals(1, emitted.size)
+        assertEquals(45_000L, emitted[0].listenedMs)
+    }
 }

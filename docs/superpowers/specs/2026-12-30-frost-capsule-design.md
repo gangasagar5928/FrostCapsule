@@ -1,10 +1,10 @@
-# FrostCapsule — Privacy-First Android 14 Sound Capsule & Crystal Frost UI Design
+# FrostCapsule — Offline-First Music Intelligence & Crystal Frost Ecosystem Design
 
 ## 1. Intent & Why
 
-Build an Android 14+ application that tracks music listening habits locally from user-selected music apps and **KDE Connect** (capturing songs played on the user's laptop and mirrored to phone notifications), presenting an upgraded **Spotify Sound Capsule** experience inside a clear **Crystal Frost / Liquid Glass** UI that bends background light using **Snell's Law** refraction.
+Build **FrostCapsule**, an offline-first, privacy-first Android application (API 33+, targeting Android 14+) that tracks music listening habits locally from user-allowlisted music apps and **KDE Connect** (`org.kde.kdeconnect_tp`), delivering an upgraded **Spotify Sound Capsule** experience in a **Crystal Frost / Liquid Glass** UI driven by **Snell's Law** refraction—with an **opt-in online ecosystem** (Supabase Auth/Sync, Frost Arena leaderboards, Gamification, Frost Store & Pro, Google Play Billing).
 
-**Core motivation:** Give the user rich, cross-device (phone + laptop) listening analytics—play counts per song, top songs, top artists, and exact minutes listened—with zero cloud dependency and strict notification privacy.
+**Core principle:** The offline Personal Capsule (playback engine, Room history, statistics, Crystal Frost shaders, JSON export) must work 100% independently without registration or network access. Online ecosystem features are strictly opt-in, and deleting a cloud account deletes server-side data without interrupting offline app use.
 
 ---
 
@@ -18,14 +18,16 @@ Build an Android 14+ application that tracks music listening habits locally from
 - **Ultra-low battery background operation:** Pure event-driven architecture with zero background polling, zero `WakeLock`, and resilient OS rebinding on Android 14.
 
 ### Non-Goals
-- No cloud sync, user accounts, or Spotify/YouTube Web API OAuth integration.
+- No mandatory login, forced cloud sync, or advertising SDKs.
+- No background data collection or uploading of raw notification payloads.
 - No audio playback, streaming, or downloading inside the app.
-- No support for Android 12 or lower (`minSdk = 33`, targeting Android 14 `API 34+` where AGSL `RuntimeShader` + `RenderEffect` run natively).
+- No support for Android 12 or lower (`minSdk = 33`, targeting Android 14+ `targetSdk = 35` where AGSL `RuntimeShader` + `RenderEffect` run natively across API 33–35).
 
 ### Anti-Goals
-- Never reading, logging, caching, or inspecting notifications from non-allowlisted apps (chats, OTPs, banking, emails).
-- Never requesting `android.permission.INTERNET` (verifiable privacy guarantee).
-- Never counting paused/idle notification time toward listening minutes, or double-counting seek/buffer notification updates as multiple song plays.
+- Never reading, logging, caching, or inspecting notifications from non-allowlisted apps (chats, OTPs, banking, emails), and never uploading raw notification content.
+- Never requesting unnecessary permissions (`QUERY_ALL_PACKAGES`, `ACCESS_NETWORK_STATE`, contacts, location, SMS).
+- Never counting paused/idle notification time toward listening minutes, double-counting seek/buffer updates, or rewarding unhealthy XP farming.
+- Never locking competitive leaderboards behind paid subscriptions or letting payments influence rankings.
 - Never faking "glass" with flat gray translucent rectangles lacking optical refraction.
 
 ---
@@ -60,10 +62,11 @@ Build an Android 14+ application that tracks music listening habits locally from
 
 ## 5. System Architecture
 
-### 5.1 Privacy & Permissions Model
-- **Zero Network Capability:** `AndroidManifest.xml` omits `android.permission.INTERNET` and `ACCESS_NETWORK_STATE`. All analytics remain 100% on-device.
-- **Line-1 Package Gate:** Both `NotificationListenerService.onNotificationPosted(sbn)` / `onNotificationRemoved(sbn)` and `MediaSessionManager.OnActiveSessionsChangedListener` check an in-memory `volatile Set<String>` of user-approved `packageName`s as their very first operation. Non-allowlisted packages return immediately before accessing `notification.extras`, `title`, `text`, or `MediaMetadata`.
+### 5.1 Privacy, Optional Networking & Permissions Model
+- **Offline-First Core with Optional `INTERNET`:** `AndroidManifest.xml` includes standard `android.permission.INTERNET` solely for opt-in online ecosystem services (Supabase Auth, PostgreSQL sync, Frost Arena, Frost Store, Google Play Billing). Online sync is **disabled by default**; `ACCESS_NETWORK_STATE`, `QUERY_ALL_PACKAGES`, advertising SDKs, and background telemetry are omitted completely.
+- **Line-1 Package Gate:** Both `NotificationListenerService.onNotificationPosted(sbn)` / `onNotificationRemoved(sbn)` and `MediaSessionManager.OnActiveSessionsChangedListener` check an in-memory `volatile Set<String>` of user-approved `packageName`s as their very first operation. Non-allowlisted packages return immediately before accessing `notification.extras`, `title`, `text`, or `MediaMetadata`. Raw notification content is never uploaded.
 - **Launcher-Only App Discovery:** Declare `<queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>` in `AndroidManifest.xml` to populate the App Allowlist Picker without requesting `QUERY_ALL_PACKAGES`.
+- **Cloud Account Independence & Deletion:** Users can operate purely as a local guest indefinitely. Opting into cloud sync requires explicit consent; deleting a cloud account removes server-side PostgreSQL/Auth records while leaving all local Room data and offline Capsule functionality intact.
 - **User Data Sovereignty:** Settings provides one-tap **Export Local JSON** (via Android Storage Access Framework `ACTION_CREATE_DOCUMENT`) and **Wipe All Listening Data**.
 
 ### 5.2 Background Tracking & Battery Optimization
@@ -89,11 +92,13 @@ Build an Android 14+ application that tracks music listening habits locally from
   - **Stale-Session Safety Cap:** A single uninterrupted segment without a position update, loop rollover, or stop event is capped at `max(durationMs * 1.25, 15 * 60_000L)` if `durationMs > 0` (or `15 * 60_000L` if unknown) so a missed OS callback never inflates hours of fake listening time. Because Repeat-One loops start fresh segments on rollover, looping tracks are never truncated by the cap.
   - **Lifecycle Persistence:** Flushes active session progress on track change, loop rollover, pause, `onDestroy()`, and checkpoints (>=15s segments on pause/switch). Calls `NotificationListenerService.requestRebind()` from `Application.onCreate()` and `BOOT_COMPLETED` receiver.
 
-### 5.3 Local Storage (Room SQLite)
+### 5.3 Local Storage (Room SQLite & Migration Strategy)
+- **Schema Versioning & Migrations:** Enable Room `exportSchema = true` (schemas saved under `app/schemas/`) with explicit `Migration` objects for future upgrades (no silent destructive data loss).
+- **Stable Identity & Sync Metadata:** `UserIdentityPreferences` maintains a local stable `localProfileId` (UUID generated once offline), optional `cloudUserId: String?`, `cloudSyncEnabled: Boolean = false`, and `lastSyncedAtEpochMs: Long?`.
 - **`listening_sessions` table (`ListeningSessionEntity`):**
-  - `id: Long` (auto-generated PK)
-  - `trackTitle: String`
-  - `artistName: String`
+  - `id: Long` (auto-generated PK), `clientSessionUuid: String` (stable UUID for idempotent future cloud sync)
+  - `trackTitle: String`, `normalizedTitle: String`
+  - `artistName: String`, `normalizedArtist: String`
   - `albumName: String`
   - `packageName: String`
   - `sourceType: String` (`PHONE` | `KDE_CONNECT`)
@@ -104,6 +109,8 @@ Build an Android 14+ application that tracks music listening habits locally from
   - `countedAsPlay: Boolean`
   - `dayKey: String` (`YYYY-MM-DD`, indexed)
   - `hourOfDay: Int` (`0..23`)
+  - `syncState: String` (`LOCAL_ONLY` | `PENDING_SYNC` | `SYNCED`)
+- **`daily_aggregates` table (`DailyAggregateEntity`):** Precomputed daily/source aggregate snapshots (`dayKey`, `totalListenedMs`, `totalPlays`, `phoneMs`, `kdeConnectMs`, `updatedAtEpochMs`) supporting fast local summaries and future Arena score validation without repeatedly scanning raw sessions.
 - **Aggregated Queries (DAO):**
   - Total minutes & total counted plays per timeframe (`Today`, `7 Days`, `30 Days`, `All Time`).
   - Top Songs: grouped by `(normalizedTitle, normalizedArtist)` -> sum of `countedAsPlay`, sum of `listenedMs`, primary `sourceType`.
@@ -129,17 +136,17 @@ Visual design target (derived directly from user's iOS Liquid Glass reference ae
      - Sample the `"backdrop"` shader input at UV displaced by $\vec{R}.xy \times \text{refractionStrength}$ separately for R ($\eta_R = 1/1.50$), G ($\eta_G = 1/1.52$), and B ($\eta_B = 1/1.55$) along the curved edge to produce natural prism dispersion.
   4. **Frosted Center vs. Clear Rim:** Blend multi-tap frosted blur in the flat interior ($d < -\text{bevelWidth}$) with crystal-clear magnified/bent sampling along the bevel rim, overlaid with subtle translucent glass tint and dark/light adaptive text scrim so typography remains crisp.
   5. **Fresnel & Directional Specular Rim:** Compute Fresnel term $(1 - \max(\text{dot}(-\vec{I}, \vec{N}), 0))^3$ + directional light catch at top-left and bottom-right corners to draw the luminous liquid-glass contour.
-- **Backdrop Canvas:**
-  - Animated slow-drifting liquid crimson & deep burgundy gradient waves (default) plus user-selectable themes (*Crimson Wave*, *Sapphire Deep*, *Obsidian Aurora*, *Emerald Prism*) — lightweight GPU shader.
+- **Downloadable & Locally Cached Theme Descriptors:** Themes are represented via `CrystalThemePreset` descriptors (`id`, `displayName`, `paletteStops`, `defaultGlassParams`, `isBuiltIn`, `cachedVersion`) persisted locally with built-in offline defaults (*Crimson Wave*, *Sapphire Deep*, *Obsidian Aurora*, *Emerald Prism*) so future Frost Store themes drop cleanly into the local cache without network dependency.
 
 ### 5.5 Screens & Navigation
 1. **Onboarding & Privacy Setup (`SetupScreen`):**
-   - **Privacy Pledge Card:** Explicitly highlights zero `INTERNET` permission, allowlist-only filtering, and local-only DB.
+   - **Privacy Pledge Card:** Explicitly highlights offline-first default, allowlist-only filtering, zero `QUERY_ALL_PACKAGES` / `ACCESS_NETWORK_STATE`, and local-only DB unless user opts into cloud services.
    - **Notification Access Card:** Live permission status + button to `ACTION_NOTIFICATION_LISTENER_SETTINGS`.
    - **App Allowlist Picker:** Searchable list of installed launcher apps with well-known music players (`Spotify`, `YouTube Music`, `Apple Music`, `SoundCloud`, `TIDAL`, `Samsung Music`, `Poweramp`) and **`KDE Connect`** pinned/badged at top if installed.
-   - **Battery Reliability Card:** Explains event-driven zero-poll design + one-tap button to disable OS battery restrictions if desired.
+   - **Battery Reliability Card (Optional):** Explains event-driven zero-poll design + optional one-tap button to disable OS battery restrictions (never required to proceed).
+   - **Guest-First Flow:** Preserves immediate offline guest entry with zero forced registration.
 2. **Capsule Home (`CapsuleScreen`):**
-   - Top bar: App title, live tracking indicator pill (shows active Phone or Laptop/KDE Connect song when playing), Settings gear.
+   - Top bar: App title, live tracking indicator pill (shows active Phone or Laptop/KDE Connect song when playing), Account/Online Services entry badge (optional sign-in / guest status), Settings gear.
    - Timeframe selector pill (`Today`, `7D`, `30D`, `All`) rendered as a Snell's-law `CrystalFrostPill`.
    - **Hero Sound Capsule Card:** Total Minutes Listened (large display metric), Total Plays, Active Streak (days), Phone vs. Laptop (KDE Connect) split bar.
    - **Swipeable Upgraded Capsule Stories (`HorizontalPager`):**
@@ -155,11 +162,23 @@ Visual design target (derived directly from user's iOS Liquid Glass reference ae
 4. **Settings & Glass Lab (`SettingsScreen`):**
    - Manage Allowed Apps (add/remove anytime).
    - **Crystal Frost Tuner:** Backdrop theme picker + Glass Refraction Strength (`IOR` / bevel width) & Frost Diffusion sliders with live preview.
-   - Data Controls: Export JSON, Wipe All Data (with confirmation), Privacy Verification view (shows exact granted permissions & confirms no network permission).
+   - Data Controls: Export JSON, Wipe All Data (with confirmation), Privacy Verification view (confirms no `QUERY_ALL_PACKAGES` / `ACCESS_NETWORK_STATE`, offline-only default, and raw notifications never uploaded).
+   - Online Account Entry Point (Opt-In): Shows Guest Mode status, optional Supabase sign-in/sync entry point (Phase 2), and Cloud Account Deletion guarantee (preserves offline data).
 
 ---
 
-## 6. Left to the Builder
+## 6. Ecosystem Expansion Phases (Tasks 7–12)
+
+- **Phase 2 (Task 7) — Online Infrastructure:** Supabase Auth (Guest + Google + Email), PostgreSQL user profiles, explicit opt-in cloud sync, RLS policies, cloud account deletion preserving offline usage.
+- **Phase 3 (Task 8) — Frost Arena:** Global weekly/monthly, friends, artist, and regional leaderboards powered by precomputed aggregate scores + server-side anti-cheat score validation.
+- **Phase 4 (Task 9) — Gamification:** Capped healthy-listening XP & levels, daily/weekly challenges, badges, rank progression, seasonal rewards, shareable achievement cards.
+- **Phase 5 (Task 10) — Frost Store & Pro:** Downloadable Crystal Frost presets, custom wallpapers/shaders, profile cosmetics, advanced insights & story customization, Pro entitlements.
+- **Phase 6 (Task 11) — Payments & Revenue:** Google Play Billing (Pro Monthly ₹79 / Annual ₹499, one-time themes ₹29–149, voluntary support, disclosed affiliates, purchase restore, expiry handling; payments never affect leaderboard ranks).
+- **Phase 7 (Task 12) — Production Readiness:** Security audit, DB indexing, API rate limits, monitoring, sync conflict resolution, load testing, Play Store release prep.
+
+---
+
+## 7. Left to the Builder
 
 - Exact Gradle version catalog (`libs.versions.toml`), Compose BOM, Room/KSP, and Material 3 dependency versions compatible with installed `android-34`/`35`/`36` SDK.
 - Exact UI spacing, font weights, animations, and vector icon selection within the Crystal Frost theme.

@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -34,11 +36,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.frostcapsule.ui.FrostCapsuleViewModel
+import com.frostcapsule.ui.HistorySubTab
 import com.frostcapsule.ui.MainTab
 import com.frostcapsule.ui.glass.CrystalFrostFloatingPill
 import com.frostcapsule.ui.glass.GlassShaderParams
 import com.frostcapsule.ui.glass.LiquidBackdropCanvas
 import com.frostcapsule.ui.screens.CapsuleScreen
+import com.frostcapsule.ui.screens.CapsuleTimeframeFloatingPill
+import com.frostcapsule.ui.screens.HistoryFloatingHeader
 import com.frostcapsule.ui.screens.HistoryScreen
 import com.frostcapsule.ui.screens.SettingsScreen
 import com.frostcapsule.ui.screens.SetupScreen
@@ -49,9 +54,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: FrostCapsuleViewModel by viewModels {
         val container = (application as FrostCapsuleApp).container
         FrostCapsuleViewModel.Factory(
-            sessionDao = container.database.listeningSessionDao(),
-            dailyAggregateDao = container.database.dailyAggregateDao(),
-            allowedAppDao = container.database.allowedAppDao(),
+            database = container.database,
             preferencesRepository = container.preferencesRepository,
             activeTrackFlow = container.activeTrack,
             installedAppsLoader = { container.installedAppRepository.loadLaunchableApps() }
@@ -72,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 val historyState by viewModel.historyState.collectAsStateWithLifecycle()
 
                 var currentTab by remember { mutableStateOf(MainTab.CAPSULE) }
+                var historySubTab by remember { mutableStateOf(HistorySubTab.PLAY_LOG) }
                 var editingApps by remember { mutableStateOf(false) }
 
                 val glassParams = remember(prefs) {
@@ -89,6 +93,36 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     floatingOverlay = {
                         if (!showSetup) {
+                            // Top floating glass chrome rendered strictly outside floatingUnderlayLayer
+                            when (currentTab) {
+                                MainTab.CAPSULE -> CapsuleTimeframeFloatingPill(
+                                    selectedTimeframe = capsuleState.timeframe,
+                                    glassParams = glassParams,
+                                    onSelectTimeframe = viewModel::setTimeframe,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .statusBarsPadding()
+                                        .padding(top = 10.dp)
+                                )
+
+                                MainTab.HISTORY -> HistoryFloatingHeader(
+                                    query = historyState.query,
+                                    sourceFilter = historyState.sourceFilter,
+                                    subTab = historySubTab,
+                                    glassParams = glassParams,
+                                    onQueryChange = viewModel::setHistoryQuery,
+                                    onSourceFilterChange = viewModel::setHistorySourceFilter,
+                                    onSubTabChange = { historySubTab = it },
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .statusBarsPadding()
+                                )
+
+                                MainTab.SETTINGS -> Unit
+                            }
+
+                            // Bottom floating glass navigation pill
                             CrystalFrostFloatingPill(
                                 params = glassParams.copy(cornerRadiusDp = 999f, bevelWidthDp = 16f),
                                 modifier = Modifier
@@ -154,16 +188,14 @@ class MainActivity : ComponentActivity() {
                                     state = capsuleState,
                                     glassParams = glassParams,
                                     isGuestMode = prefs.cloudUserId == null,
-                                    onSelectTimeframe = viewModel::setTimeframe,
                                     onOpenAccountOrSettings = { currentTab = MainTab.SETTINGS },
                                     onSeeFullHistory = { currentTab = MainTab.HISTORY }
                                 )
 
                                 MainTab.HISTORY -> HistoryScreen(
                                     state = historyState,
+                                    subTab = historySubTab,
                                     glassParams = glassParams,
-                                    onQueryChange = viewModel::setHistoryQuery,
-                                    onSourceFilterChange = viewModel::setHistorySourceFilter,
                                     onDeleteSession = viewModel::deleteSession
                                 )
 

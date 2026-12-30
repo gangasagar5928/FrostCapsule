@@ -4,9 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import androidx.room.withTransaction
 import com.frostcapsule.data.local.FrostDatabase
 import com.frostcapsule.data.local.UserPreferencesRepository
-import com.frostcapsule.data.model.SourceType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,15 +29,15 @@ class AppContainer(context: Context) {
     val trackerEngine: SessionTrackerEngine = SessionTrackerEngine(
         onSessionFinalized = { session ->
             ioScope.launch {
-                database.listeningSessionDao().insert(session)
-                database.dailyAggregateDao().incrementForDay(
-                    dayKey = session.dayKey,
-                    addedMs = session.listenedMs,
-                    addedPlays = if (session.countedAsPlay) 1 else 0,
-                    addedPhoneMs = if (session.sourceType == SourceType.PHONE) session.listenedMs else 0L,
-                    addedKdeMs = if (session.sourceType == SourceType.KDE_CONNECT) session.listenedMs else 0L,
-                    updatedAtEpochMs = session.endedAtEpochMs
-                )
+                database.withTransaction {
+                    val inserted = database.listeningSessionDao().insert(session)
+                    if (inserted != -1L) {
+                        database.dailyAggregateDao().recomputeForDay(
+                            dayKey = session.dayKey,
+                            updatedAtEpochMs = session.endedAtEpochMs
+                        )
+                    }
+                }
             }
         }
     )

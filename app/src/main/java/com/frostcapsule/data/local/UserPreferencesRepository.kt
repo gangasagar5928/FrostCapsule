@@ -22,11 +22,14 @@ private val Context.frostPreferencesDataStore: DataStore<Preferences> by prefere
     name = "frost_capsule_prefs"
 )
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository(
+    context: Context,
+    private val dataStore: DataStore<Preferences> = context.applicationContext.frostPreferencesDataStore
+) {
 
     private val profileInitMutex = Mutex()
 
-    val preferences: Flow<UserPreferencesState> = context.frostPreferencesDataStore.data
+    val preferences: Flow<UserPreferencesState> = dataStore.data
         .onStart { ensureLocalProfileId() }
         .map { prefs ->
             UserPreferencesState(
@@ -44,7 +47,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun ensureLocalProfileId(): String = profileInitMutex.withLock {
         var assigned = ""
-        context.frostPreferencesDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val existing = prefs[KEY_LOCAL_PROFILE_ID]
             if (existing.isNullOrBlank()) {
                 val created = UUID.randomUUID().toString()
@@ -58,19 +61,19 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
-        context.frostPreferencesDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_ONBOARDING_COMPLETED] = completed
         }
     }
 
     suspend fun setBackdropTheme(theme: BackdropTheme) {
-        context.frostPreferencesDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_BACKDROP_THEME] = theme.id
         }
     }
 
     suspend fun setGlassTuning(ior: Float, refractionStrength: Float, frostDiffusion: Float) {
-        context.frostPreferencesDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_IOR] = ior.coerceIn(1.10f, 2.00f)
             prefs[KEY_REFRACTION_STRENGTH] = refractionStrength.coerceIn(0f, 2f)
             prefs[KEY_FROST_DIFFUSION] = frostDiffusion.coerceIn(0f, 1f)
@@ -79,7 +82,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setCloudAccount(cloudUserId: String, syncEnabled: Boolean) {
         ensureLocalProfileId()
-        context.frostPreferencesDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[KEY_CLOUD_USER_ID] = cloudUserId
             prefs[KEY_CLOUD_SYNC_ENABLED] = syncEnabled
         }
@@ -87,7 +90,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun clearCloudIdentityPreservingLocalData() {
         ensureLocalProfileId()
-        context.frostPreferencesDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs.remove(KEY_CLOUD_USER_ID)
             prefs[KEY_CLOUD_SYNC_ENABLED] = false
             prefs.remove(KEY_LAST_SYNCED_AT)

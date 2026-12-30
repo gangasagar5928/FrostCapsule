@@ -108,13 +108,18 @@ class ListeningSessionDaoTest {
         assertEquals(2, summary.uniqueTracks)
         assertEquals(1, summary.uniqueArtists)
 
-        val topSongs = dao.observeTopSongs(sinceEpochMs = 0L, limit = 10).first()
+        val topSongs = dao.observeTopSongs(sinceEpochMs = 0L, sourceFilter = null, limit = 10).first()
         assertEquals(2, topSongs.size)
         assertEquals("Nightcall", topSongs[0].trackTitle)
         assertEquals(2, topSongs[0].playCount)
         assertEquals(300_000L, topSongs[0].totalListenedMs)
+        assertEquals(SourceType.KDE_CONNECT, topSongs[0].primarySource)
 
-        val topArtists = dao.observeTopArtists(sinceEpochMs = 0L, limit = 10).first()
+        val phoneOnlySongs = dao.observeTopSongs(sinceEpochMs = 0L, sourceFilter = "PHONE", limit = 10).first()
+        assertEquals(2, phoneOnlySongs.size)
+        assertEquals(120_000L, phoneOnlySongs[0].totalListenedMs)
+
+        val topArtists = dao.observeTopArtists(sinceEpochMs = 0L, sourceFilter = null, limit = 10).first()
         assertEquals(1, topArtists.size)
         assertEquals("Kavinsky", topArtists[0].artistName)
         assertEquals(2, topArtists[0].playCount)

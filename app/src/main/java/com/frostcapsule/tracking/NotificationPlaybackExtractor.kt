@@ -5,8 +5,8 @@ import android.service.notification.StatusBarNotification
 
 object NotificationPlaybackExtractor {
 
-    private val PAUSE_WORDS = listOf("pause", "stop")
-    private val PLAY_WORDS = listOf("play", "resume")
+    private val PAUSE_TOKEN_REGEX = Regex("""\b(pause|stop|pausa|pausar|anhalten)\b""", RegexOption.IGNORE_CASE)
+    private val PLAY_TOKEN_REGEX = Regex("""\b(play|resume|reproducir|wiedergabe|abspielen)\b""", RegexOption.IGNORE_CASE)
 
     fun extract(
         sbn: StatusBarNotification,
@@ -34,21 +34,24 @@ object NotificationPlaybackExtractor {
             extras.getString(Notification.EXTRA_TEMPLATE) == Notification.MediaStyle::class.java.name
 
         val actionTitles = notification.actions
-            ?.mapNotNull { it.title?.toString()?.trim()?.lowercase() }
+            ?.mapNotNull { it.title?.toString()?.trim() }
             .orEmpty()
 
-        val hasPauseAction = actionTitles.any { label -> PAUSE_WORDS.any { word -> word in label } }
-        val hasPlayAction = actionTitles.any { label -> PLAY_WORDS.any { word -> word in label } }
+        val hasPauseAction = actionTitles.any { PAUSE_TOKEN_REGEX.containsMatchIn(it) }
+        val hasPlayAction = actionTitles.any { PLAY_TOKEN_REGEX.containsMatchIn(it) }
+        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val isKdeTransport = packageName == SessionTrackerEngine.KDE_CONNECT_PACKAGE &&
+            (notification.category == Notification.CATEGORY_TRANSPORT || (isOngoing && actionTitles.isNotEmpty()))
 
-        // Require explicit media style/token or transport action so status notifications (e.g. KDE battery) never log as songs
-        if (!hasMediaSession && !hasPauseAction && !hasPlayAction) {
+        // Require explicit media style/token, whole-word transport action, or KDE transport category
+        if (!hasMediaSession && !hasPauseAction && !hasPlayAction && !isKdeTransport) {
             return null
         }
 
         val isPlaying = when {
             hasPauseAction -> true
             hasPlayAction -> false
-            else -> (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+            else -> isOngoing
         }
 
         return PlaybackSignal(
