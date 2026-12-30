@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -50,6 +52,11 @@ fun CapsuleScreen(
     isGuestMode: Boolean,
     onOpenAccountOrSettings: () -> Unit,
     onSeeFullHistory: () -> Unit,
+    onOpenSongDetail: (String, String) -> Unit = { _, _ -> },
+    onOpenArtistDetail: (String) -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
+    onOpenLiveNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Scrollable Capsule body recorded into Tier-2 underlay; sticky timeframe pill floats in MainActivity overlay
@@ -111,7 +118,7 @@ fun CapsuleScreen(
             item {
                 CrystalFrostCard(
                     params = glassParams.copy(cornerRadiusDp = 22f, bevelWidthDp = 14f),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLiveNow)
                 ) {
                     Row(
                         modifier = Modifier
@@ -161,6 +168,31 @@ fun CapsuleScreen(
         }
 
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                CrystalFrostCard(
+                    params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
+                    modifier = Modifier.weight(1f).clickable(onClick = onOpenCalendar)
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.CalendarMonth, null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Streak Calendar", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    }
+                }
+                CrystalFrostCard(
+                    params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
+                    modifier = Modifier.weight(1f).clickable(onClick = onOpenWrapped)
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFFF6B8B), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Wrapped Studio", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    }
+                }
+            }
+        }
+
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,7 +223,9 @@ fun CapsuleScreen(
             itemsIndexed(state.topSongs.take(5)) { index, song ->
                 CrystalFrostCard(
                     params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenSongDetail(song.normalizedTitle, song.normalizedArtist) }
                 ) {
                     Row(
                         modifier = Modifier
@@ -244,6 +278,44 @@ fun CapsuleScreen(
                                 color = Color(0xB3FFFFFF)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        if (state.topArtists.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Top Artists", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(
+                        "See all",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFFF8BA7),
+                        modifier = Modifier.clickable(onClick = onSeeFullHistory)
+                    )
+                }
+            }
+            itemsIndexed(state.topArtists.take(5)) { index, artist ->
+                CrystalFrostCard(
+                    params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenArtistDetail(artist.normalizedArtist) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${index + 1}", style = MaterialTheme.typography.titleMedium, color = Color(0xFFFF8BA7), modifier = Modifier.width(24.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(artist.artistName, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${artist.playCount} plays", style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                        }
+                        Text("${artist.totalListenedMs / 60_000L} min", style = MaterialTheme.typography.labelMedium, color = Color.White)
                     }
                 }
             }
