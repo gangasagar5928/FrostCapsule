@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,8 @@ import com.frostcapsule.ui.HistoryUiState
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.CrystalFrostFloatingPill
 import com.frostcapsule.ui.glass.GlassShaderParams
+import com.frostcapsule.ui.motion.tactilePress
+import com.frostcapsule.ui.theme.FrostTokens
 
 @Composable
 fun HistoryScreen(
@@ -211,7 +214,7 @@ fun HistoryFloatingHeader(
                 Spacer(Modifier.width(10.dp))
                 Box(modifier = Modifier.weight(1f)) {
                     if (query.isEmpty()) {
-                        Text("Search songs or artists...", color = Color(0xB3FFFFFF))
+                        Text("Search tracks or artists", color = FrostTokens.ColorRamp.TextMuted)
                     }
                     BasicTextField(
                         value = query,
@@ -263,16 +266,16 @@ fun HistoryFloatingHeader(
 private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(FrostTokens.Radius.pill))
             .background(if (selected) Color(0x66FF5E7E) else Color(0x38120408))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .tactilePress(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            color = FrostTokens.ColorRamp.TextPrimary,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
     }
 }

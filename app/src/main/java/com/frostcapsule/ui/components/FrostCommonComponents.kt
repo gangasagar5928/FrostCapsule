@@ -42,6 +42,8 @@ import com.frostcapsule.data.model.FrostAvatarConfig
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.CrystalFrostFloatingPill
 import com.frostcapsule.ui.glass.GlassShaderParams
+import com.frostcapsule.ui.motion.tactilePress
+import com.frostcapsule.ui.theme.FrostTokens
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -158,7 +160,7 @@ fun FrostTopBackBar(
             params = glassParams.copy(cornerRadiusDp = 999f, bevelWidthDp = 12f),
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(role = Role.Button, onClick = onBack)
+                .tactilePress(role = Role.Button, onClick = onBack)
                 .semantics { contentDescription = "Back" }
         ) {
             Box(
@@ -198,28 +200,28 @@ fun HonestPreviewBanner(
     modifier: Modifier = Modifier
 ) {
     CrystalFrostCard(params = glassParams, modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(FrostTokens.Space.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CloudQueue, contentDescription = null, tint = Color(0xFF79C0FF))
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Rounded.CloudQueue, contentDescription = null, tint = FrostTokens.ColorRamp.AccentSky)
+                Spacer(Modifier.width(FrostTokens.Space.sm))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = FrostTokens.ColorRamp.TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x3379C0FF))
-                        .border(1.dp, Color(0x6679C0FF), CircleShape)
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(FrostTokens.Radius.pill))
+                        .background(Color(0x2879C0FF))
+                        .border(1.dp, Color(0x5579C0FF), CircleShape)
+                        .padding(horizontal = FrostTokens.Space.sm, vertical = FrostTokens.Space.xs)
                 ) {
-                    Text(badgeLabel, style = MaterialTheme.typography.labelMedium, color = Color(0xFF79C0FF))
+                    Text(badgeLabel, style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.AccentSky)
                 }
             }
-            Spacer(Modifier.size(6.dp))
-            Text(detail, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD9C5CC))
+            Spacer(Modifier.size(FrostTokens.Space.sm))
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = FrostTokens.ColorRamp.TextSecondary)
         }
     }
 }

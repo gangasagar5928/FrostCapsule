@@ -29,7 +29,7 @@ object ThemePresetRepository {
                 Color(0xFFD61D3D),
                 Color(0xFFFF7A96)
             ),
-            tintColor = Color(0x1E26050D)
+            tintColor = Color(0x4A180308)
         ),
         CrystalThemePreset(
             id = BackdropTheme.SAPPHIRE_DEEP.id,
@@ -40,7 +40,7 @@ object ThemePresetRepository {
                 Color(0xFF1F6FEB),
                 Color(0xFF79C0FF)
             ),
-            tintColor = Color(0x1E081428)
+            tintColor = Color(0x4A061022)
         ),
         CrystalThemePreset(
             id = BackdropTheme.OBSIDIAN_AURORA.id,
@@ -51,7 +51,7 @@ object ThemePresetRepository {
                 Color(0xFF6D28D9),
                 Color(0xFFC084FC)
             ),
-            tintColor = Color(0x22100E1B)
+            tintColor = Color(0x4E0C0A16)
         ),
         CrystalThemePreset(
             id = BackdropTheme.EMERALD_PRISM.id,
@@ -62,7 +62,7 @@ object ThemePresetRepository {
                 Color(0xFF10B981),
                 Color(0xFF6EE7B7)
             ),
-            tintColor = Color(0x1E041E17)
+            tintColor = Color(0x4A031812)
         )
     )
 

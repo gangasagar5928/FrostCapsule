@@ -99,8 +99,9 @@ half4 main(float2 fragCoord) {
         bevelMask * clamp(refractionStrength, 0.0, 1.0)
     );
 
-    // Translucent crystal tint + subtle interior darkening for crisp text contrast
-    float3 tintedRgb = mix(refractedRgb, tintColor.rgb, tintColor.a);
+    // Translucent crystal tint weighted toward interior plateau so outer bevel stays ultra-clear while text reads >= 4.5:1
+    float interiorWeight = smoothstep(0.05, 0.85, t);
+    float3 tintedRgb = mix(refractedRgb, tintColor.rgb, tintColor.a * mix(0.25, 1.0, interiorWeight));
 
     // Fresnel + directional liquid-glass specular rim catchlight (top-left & bottom-right)
     float fresnel = pow(1.0 - clamp(normal3d.z, 0.0, 1.0), 2.2);

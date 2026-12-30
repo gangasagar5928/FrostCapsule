@@ -56,9 +56,9 @@ fun ChallengesScreen(
                     ) {
                         Text(item.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
                         Text(
-                            text = if (item.isCompleted) "Completed ✓" else "+${item.rewardXp} XP",
+                            text = if (item.isCompleted) "Completed" else "+${item.rewardXp} XP",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = if (item.isCompleted) Color(0xFF4ADE80) else Color(0xFFFF8BA7)
                         )
                     }

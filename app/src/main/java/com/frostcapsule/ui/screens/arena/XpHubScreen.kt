@@ -1,7 +1,9 @@
 package com.frostcapsule.ui.screens.arena
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,11 +27,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.frostcapsule.data.model.FrostAvatarConfig
@@ -38,6 +42,9 @@ import com.frostcapsule.data.model.UserPreferencesState
 import com.frostcapsule.ui.components.CrystalAvatarBadge
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.GlassShaderParams
+import com.frostcapsule.ui.motion.FrostMotion
+import com.frostcapsule.ui.motion.tactilePress
+import com.frostcapsule.ui.theme.FrostTokens
 
 @Composable
 fun XpHubScreen(
@@ -51,7 +58,16 @@ fun XpHubScreen(
     modifier: Modifier = Modifier
 ) {
     val avatar = FrostAvatarConfig(prefs.avatarShapeId, prefs.avatarHueIndex, prefs.avatarFrameId)
-    val levelProgress = (gamification.xpIntoLevel.toFloat() / gamification.xpForNextLevel.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val animatedXp by animateIntAsState(
+        targetValue = gamification.totalXp,
+        animationSpec = tween(durationMillis = 280, easing = FrostMotion.EaseOut),
+        label = "xp_total"
+    )
+    val levelProgress by animateFloatAsState(
+        targetValue = (gamification.xpIntoLevel.toFloat() / gamification.xpForNextLevel.coerceAtLeast(1)).coerceIn(0f, 1f),
+        animationSpec = FrostMotion.SnappySpring,
+        label = "xp_progress"
+    )
 
     LazyColumn(
         modifier = modifier.fillMaxSize().statusBarsPadding(),
@@ -85,8 +101,8 @@ fun XpHubScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${gamification.totalXp} Total XP", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                            Text("${gamification.xpIntoLevel}/${gamification.xpForNextLevel} to next", style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                            Text("$animatedXp Total XP", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                            Text("${gamification.xpIntoLevel}/${gamification.xpForNextLevel} to next", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextMuted)
                         }
                         Box(
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)).background(Color(0x28FFFFFF))
@@ -166,12 +182,12 @@ private fun QuestTile(
 ) {
     CrystalFrostCard(
         params = glassParams.copy(cornerRadiusDp = 22f, bevelWidthDp = 12f),
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier.tactilePress(role = Role.Button, onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(FrostTokens.Space.md), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(icon, contentDescription = null, tint = accent)
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Color(0xCCFFFFFF))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextSecondary)
         }
     }
 }

@@ -52,6 +52,8 @@ import com.frostcapsule.ui.components.FrostTopBackBar
 import com.frostcapsule.ui.glass.CrystalFrostFloatingPill
 import com.frostcapsule.ui.glass.GlassShaderParams
 import com.frostcapsule.ui.glass.LiquidBackdropCanvas
+import com.frostcapsule.ui.motion.FrostMotion
+import com.frostcapsule.ui.motion.tactilePress
 import com.frostcapsule.ui.navigation.FrostRoute
 import com.frostcapsule.ui.screens.CapsuleScreen
 import com.frostcapsule.ui.screens.CapsuleTimeframeFloatingPill
@@ -206,7 +208,7 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(if (selected) Color(0x45FFFFFF) else Color.Transparent)
-                                                .clickable(role = Role.Tab) {
+                                                .tactilePress(role = Role.Tab) {
                                                     if (currentRoute != route) {
                                                         navController.navigate(route) {
                                                             popUpTo(FrostRoute.TAB_CAPSULE) { saveState = true }
@@ -234,7 +236,30 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        NavHost(navController = navController, startDestination = startRoute) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = startRoute,
+                            enterTransition = {
+                                if (FrostRoute.isPrimaryTab(targetState.destination.route) &&
+                                    FrostRoute.isPrimaryTab(initialState.destination.route)
+                                ) {
+                                    FrostMotion.tabEnter()
+                                } else {
+                                    FrostMotion.detailEnter()
+                                }
+                            },
+                            exitTransition = {
+                                if (FrostRoute.isPrimaryTab(targetState.destination.route) &&
+                                    FrostRoute.isPrimaryTab(initialState.destination.route)
+                                ) {
+                                    FrostMotion.tabExit()
+                                } else {
+                                    FrostMotion.detailExit()
+                                }
+                            },
+                            popEnterTransition = { FrostMotion.detailPopEnter() },
+                            popExitTransition = { FrostMotion.detailPopExit() }
+                        ) {
                             // Section A: 5 Onboarding Screens
                             composable(FrostRoute.ONBOARDING_WELCOME) {
                                 OnboardingWelcomeScreen(

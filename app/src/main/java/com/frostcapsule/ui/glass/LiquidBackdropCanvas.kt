@@ -25,8 +25,8 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import com.frostcapsule.R
 import com.frostcapsule.data.model.BackdropTheme
+import com.frostcapsule.ui.motion.LocalReducedMotion
 
 class BackdropCaptureState(
     val wallpaperLayer: GraphicsLayer,
@@ -75,7 +75,10 @@ fun LiquidBackdropCanvas(
         BackdropCaptureState(wallpaperLayer, floatingUnderlayLayer, preset)
     }
 
-    CompositionLocalProvider(LocalBackdropCaptureState provides captureState) {
+    CompositionLocalProvider(
+        LocalBackdropCaptureState provides captureState,
+        LocalReducedMotion provides reducedMotion
+    ) {
         Box(modifier = modifier.fillMaxSize()) {
             // Tier 1: Animated crimson-wave (or selected theme) wallpaper recorded into wallpaperLayer
             Canvas(

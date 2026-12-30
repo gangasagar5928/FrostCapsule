@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.frostcapsule.data.model.BackdropTheme
@@ -45,6 +46,8 @@ import com.frostcapsule.data.model.UserPreferencesState
 import com.frostcapsule.ui.components.CrystalAvatarBadge
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.GlassShaderParams
+import com.frostcapsule.ui.motion.tactilePress
+import com.frostcapsule.ui.theme.FrostTokens
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,10 +112,10 @@ fun SettingsScreen(
                             val selected = prefs.backdropTheme == theme
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(RoundedCornerShape(FrostTokens.Radius.pill))
                                     .background(if (selected) Color(0x66FF5E7E) else Color(0x28FFFFFF))
-                                    .clickable { onSelectTheme(theme) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    .tactilePress(role = Role.Button) { onSelectTheme(theme) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
                                     theme.displayName,
@@ -183,19 +186,19 @@ private fun SettingsNavRow(
 ) {
     CrystalFrostCard(
         params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().tactilePress(role = Role.Button, onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(15.dp),
+            modifier = Modifier.fillMaxWidth().padding(FrostTokens.Space.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = Color(0xFFFF8BA7))
+            Icon(icon, contentDescription = null, tint = FrostTokens.ColorRamp.AccentRoseSoft)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextMuted)
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color(0x99FFFFFF))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = FrostTokens.ColorRamp.TextMuted)
         }
     }
 }
