@@ -23,6 +23,10 @@ import com.frostcapsule.data.model.TopSongProjection
 import com.frostcapsule.data.model.UserPreferencesState
 import com.frostcapsule.tracking.ActiveTrackSnapshot
 import com.frostcapsule.tracking.InstalledAppInfo
+import com.frostcapsule.ui.components.CapsuleChartAnalytics
+import com.frostcapsule.ui.components.DailyTrendPoint
+import com.frostcapsule.ui.components.ListeningMoodSummary
+import com.frostcapsule.ui.components.WeekdayMomentumPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +67,12 @@ data class CapsuleUiState(
     val kdeSharePercent: Float = 0f,
     val peakHour: Int? = null,
     val hourlyMinutes: List<Long> = List(24) { 0L },
+    val dailyTrend14: List<DailyTrendPoint> = emptyList(),
+    val weekdayMomentum: List<WeekdayMomentumPoint> = emptyList(),
+    val listeningMood: ListeningMoodSummary = ListeningMoodSummary(
+        label = "Awaiting First Play",
+        detail = "Play a track to reveal your listening signature"
+    ),
     val topSongs: List<TopSongProjection> = emptyList(),
     val topArtists: List<TopArtistProjection> = emptyList(),
     val activeTrack: ActiveTrackSnapshot? = null
@@ -141,6 +151,7 @@ class FrostCapsuleViewModel(
                 sessionDao.observeSourceBreakdown(sinceMs),
                 sessionDao.observeHourlyHistogram(sinceMs),
                 sessionDao.observeActiveDayKeys(),
+                allSessions,
                 activeTrackFlow
             ) { values ->
                 val summary = values[0] as com.frostcapsule.data.model.CapsuleSummaryProjection
@@ -154,7 +165,15 @@ class FrostCapsuleViewModel(
                 val histogram = values[4] as List<com.frostcapsule.data.model.HourlyHistogramProjection>
                 @Suppress("UNCHECKED_CAST")
                 val dayKeys = values[5] as List<String>
-                val active = values[6] as ActiveTrackSnapshot?
+                @Suppress("UNCHECKED_CAST")
+                val fullSessions = values[6] as List<ListeningSessionEntity>
+                val active = values[7] as ActiveTrackSnapshot?
+
+                val today = todayProvider()
+                val trend14 = CapsuleChartAnalytics.buildDailyTrend(fullSessions, days = 14, today = today)
+                val scopedSessions = if (sinceMs <= 0L) fullSessions else fullSessions.filter { it.startedAtEpochMs >= sinceMs }
+                val weekdays = CapsuleChartAnalytics.buildWeekdayMomentum(scopedSessions)
+                val mood = CapsuleChartAnalytics.classifyMood(scopedSessions)
 
                 val phoneMs = sources.firstOrNull { it.sourceType == SourceType.PHONE }?.totalListenedMs ?: 0L
                 val kdeMs = sources.firstOrNull { it.sourceType == SourceType.KDE_CONNECT }?.totalListenedMs ?: 0L
@@ -177,13 +196,16 @@ class FrostCapsuleViewModel(
                     totalPlays = summary.totalPlays,
                     uniqueTracks = summary.uniqueTracks,
                     uniqueArtists = summary.uniqueArtists,
-                    currentStreakDays = StreakCalculator.computeCurrentStreak(dayKeys, todayProvider()),
+                    currentStreakDays = StreakCalculator.computeCurrentStreak(dayKeys, today),
                     phoneMinutes = phoneMs / 60_000L,
                     kdeMinutes = kdeMs / 60_000L,
                     phoneSharePercent = phonePct,
                     kdeSharePercent = kdePct,
                     peakHour = peakHour,
                     hourlyMinutes = hourlyBuckets,
+                    dailyTrend14 = trend14,
+                    weekdayMomentum = weekdays,
+                    listeningMood = mood,
                     topSongs = topSongs,
                     topArtists = topArtists,
                     activeTrack = active
