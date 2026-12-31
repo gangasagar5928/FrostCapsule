@@ -79,8 +79,11 @@ import com.frostcapsule.tracking.InstalledAppInfo
 import com.frostcapsule.tracking.NotificationListenerStatusHelper
 import com.frostcapsule.ui.components.CrystalAvatarBadge
 import com.frostcapsule.ui.components.CrystalAvatarPalette
+import com.frostcapsule.ui.components.LiveSpectrumPreviewCanvas
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.GlassShaderParams
+import com.frostcapsule.ui.motion.tactilePress
+import com.frostcapsule.ui.theme.FrostTokens
 
 data class SanitizedProfileDraft(
     val displayName: String,
@@ -113,43 +116,108 @@ fun OnboardingWelcomeScreen(
     onSkipAsGuest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var previewPresetIdx by remember { mutableIntStateOf(1) }
+    val iorPresets = listOf(
+        "Soft 1.35" to 1.35f,
+        "Crystal 1.52" to 1.52f,
+        "Prism 1.78" to 1.78f
+    )
+    val interactiveParams = remember(glassParams, previewPresetIdx) {
+        glassParams.copy(
+            ior = iorPresets[previewPresetIdx].second,
+            refractionStrength = 0.85f + previewPresetIdx * 0.35f
+        ).sanitized()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(20.dp)
+            .padding(FrostTokens.Space.lg)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(FrostTokens.Space.md)) {
             StepProgressHeader(step = 1, total = 5, label = "Welcome")
-            CrystalAvatarBadge(config = FrostAvatarConfig(shapeId = 0, hueIndex = 0, frameId = 3), size = 76.dp)
-            Text("FrostCapsule", style = MaterialTheme.typography.displayLarge, color = Color.White)
-            Text(
-                "Your private Sound Capsule in refractive Crystal Frost glass.",
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color(0xFFEBD9DF)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CrystalAvatarBadge(config = FrostAvatarConfig(shapeId = 0, hueIndex = 0, frameId = 3), size = 64.dp)
+                Column {
+                    Text("FrostCapsule", style = MaterialTheme.typography.headlineMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                    Text(
+                        "Private Sound Capsule · Crystal Frost",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FrostTokens.ColorRamp.TextSecondary
+                    )
+                }
+            }
+
+            // Interactive Snell's Law Crystal Frost showcase with live acoustic waveform
+            CrystalFrostCard(params = interactiveParams, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Interactive Glass Optics",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = FrostTokens.ColorRamp.TextPrimary
+                        )
+                        Text(
+                            "IOR ${"%.2f".format(interactiveParams.ior)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FrostTokens.ColorRamp.AccentRoseSoft
+                        )
+                    }
+                    LiveSpectrumPreviewCanvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    )
+                    Text(
+                        "Tap a refractive profile below to bend the backdrop through Snell's Law before setup.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FrostTokens.ColorRamp.TextSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        iorPresets.forEachIndexed { idx, (label, _) ->
+                            val selected = previewPresetIdx == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(FrostTokens.Radius.pill))
+                                    .background(if (selected) Color(0x55FF5E7E) else Color(0x22FFFFFF))
+                                    .tactilePress { previewPresetIdx = idx }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+
             CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FeatureRow(Icons.Rounded.AutoAwesome, "Spotify Capsule Upgraded", "Top songs, artists, minutes, streaks & shareable Wrapped cards.")
+                    FeatureRow(Icons.Rounded.AutoAwesome, "Live Sound Capsule & Graphs", "Daily trend lines, 24h rhythm, top songs, artists & shareable PNGs.")
                     FeatureRow(Icons.Rounded.LaptopMac, "Phone + Laptop (KDE Connect)", "Tracks music playing on your laptop automatically via KDE Connect.")
-                    FeatureRow(Icons.Rounded.Lock, "Offline-First Guest Mode", "Zero sign-in required. All stats live locally on your phone.")
+                    FeatureRow(Icons.Rounded.Lock, "Zero-Network Local Core", "Works 100% offline in Guest Mode. Only apps you pick are read.")
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = onNext,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF4D6D))
+                colors = ButtonDefaults.buttonColors(containerColor = FrostTokens.ColorRamp.AccentRose)
             ) {
-                Text("Begin Setup", fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Personalize My Capsule", fontWeight = FontWeight.SemiBold, color = Color.White)
             }
             TextButton(onClick = onSkipAsGuest, modifier = Modifier.fillMaxWidth()) {
-                Text("Skip straight to Personal Capsule (Guest)", color = Color(0xFFD9C5CC))
+                Text("Enter Capsule Now (Guest Mode)", color = FrostTokens.ColorRamp.TextSecondary)
             }
         }
     }

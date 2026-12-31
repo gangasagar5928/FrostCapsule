@@ -1,6 +1,5 @@
 package com.frostcapsule.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -23,28 +22,44 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.frostcapsule.data.model.FrostAvatarConfig
 import com.frostcapsule.data.model.SourceType
 import com.frostcapsule.data.model.TimeframeFilter
+import com.frostcapsule.data.model.UserPreferencesState
+import com.frostcapsule.tracking.NotificationListenerStatusHelper
 import com.frostcapsule.ui.CapsuleUiState
+import com.frostcapsule.ui.components.CrystalAvatarBadge
+import com.frostcapsule.ui.components.ListeningTrendLineChart
+import com.frostcapsule.ui.components.LiveSpectrumPreviewCanvas
+import com.frostcapsule.ui.components.SourceSplitDonutChart
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.CrystalFrostFloatingPill
 import com.frostcapsule.ui.glass.GlassShaderParams
@@ -56,8 +71,9 @@ import kotlin.math.roundToInt
 @Composable
 fun CapsuleScreen(
     state: CapsuleUiState,
+    prefs: UserPreferencesState,
+    allowedAppsCount: Int,
     glassParams: GlassShaderParams,
-    isGuestMode: Boolean,
     onOpenAccountOrSettings: () -> Unit,
     onSeeFullHistory: () -> Unit,
     onOpenSongDetail: (String, String) -> Unit = { _, _ -> },
@@ -65,9 +81,17 @@ fun CapsuleScreen(
     onOpenCalendar: () -> Unit = {},
     onOpenWrapped: () -> Unit = {},
     onOpenLiveNow: () -> Unit = {},
+    onOpenQuests: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
+    onOpenPrivacyAudit: () -> Unit = {},
+    onOpenAllowedApps: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    // Scrollable Capsule body recorded into Tier-2 underlay; sticky timeframe pill floats in MainActivity overlay
+    val context = LocalContext.current
+    val listenerActive = NotificationListenerStatusHelper.isNotificationAccessEnabled(context)
+    val avatar = FrostAvatarConfig(prefs.avatarShapeId, prefs.avatarHueIndex, prefs.avatarFrameId)
+    var trendDays by remember { mutableIntStateOf(7) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -80,122 +104,163 @@ fun CapsuleScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Personalized Crystal Avatar Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Sound Capsule",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White
-                    )
-                    Text(
-                        text = if (isGuestMode) "Personal Offline Capsule" else "Synced Capsule",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFD9C5CC)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .tactilePress(role = Role.Button, onClick = onOpenAccountOrSettings)
+                ) {
+                    CrystalAvatarBadge(config = avatar, size = 48.dp)
+                    Column {
+                        Text(
+                            text = "${prefs.displayName}'s Capsule",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = FrostTokens.ColorRamp.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${prefs.vibeTag} · ${state.listeningMood.label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FrostTokens.ColorRamp.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(FrostTokens.Radius.pill))
                         .background(Color(0x28FFFFFF))
-                        .tactilePress(role = Role.Button, onClick = onOpenAccountOrSettings)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .tactilePress(role = Role.Button, onClick = onOpenPrivacyAudit)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Rounded.AccountCircle,
-                        contentDescription = "Account",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (listenerActive) FrostTokens.ColorRamp.SemanticSuccess else FrostTokens.ColorRamp.SemanticAmber)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isGuestMode) "Guest" else "Account",
+                        text = if (listenerActive) "Listening" else "Setup",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White
+                        color = FrostTokens.ColorRamp.TextPrimary
                     )
                 }
             }
         }
 
+        // Live Track Card when playing
         state.activeTrack?.let { live ->
             item {
                 CrystalFrostCard(
                     params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
                     modifier = Modifier.fillMaxWidth().tactilePress(role = Role.Button, onClick = onOpenLiveNow)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(if (live.isPlaying) Color(0xFF4ADE80) else Color(0xFFFBBF24))
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = live.trackTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (live.isPlaying) FrostTokens.ColorRamp.SemanticSuccess else FrostTokens.ColorRamp.SemanticAmber)
                             )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(live.trackTitle, style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(live.artistName.ifBlank { live.packageName }, style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             Text(
-                                text = live.artistName.ifBlank { live.packageName },
+                                text = if (live.sourceType == SourceType.KDE_CONNECT) "Laptop · KDE" else "Phone",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xD9FFFFFF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = if (live.sourceType == SourceType.KDE_CONNECT) FrostTokens.ColorRamp.AccentSky else FrostTokens.ColorRamp.AccentRoseSoft
                             )
                         }
-                        Text(
-                            text = if (live.sourceType == SourceType.KDE_CONNECT) "Laptop · KDE" else "Phone",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (live.sourceType == SourceType.KDE_CONNECT) Color(0xFF79C0FF) else Color(0xFFFF8BA7)
-                        )
+                        if (live.isPlaying) {
+                            LiveSpectrumPreviewCanvas(modifier = Modifier.fillMaxWidth().height(24.dp))
+                        }
                     }
                 }
             }
         }
 
+        // Engaging Live Quick-Start Checklist when user just entered app or hasn't finished setup
+        if (state.totalPlays == 0 || !listenerActive || allowedAppsCount == 0) {
+            item {
+                QuickStartReadinessCard(
+                    listenerActive = listenerActive,
+                    allowedAppsCount = allowedAppsCount,
+                    hasPlays = state.totalPlays > 0,
+                    glassParams = glassParams,
+                    onOpenPrivacyAudit = onOpenPrivacyAudit,
+                    onOpenAllowedApps = onOpenAllowedApps
+                )
+            }
+        }
+
+        // Hero Sound Capsule Card with Donut Graph
         item {
             HeroCapsuleCard(state = state, glassParams = glassParams)
         }
 
+        // Dedicated Daily Listening Trend Graph Card
+        item {
+            CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Listening Trend", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                            Text("Minutes per day · tap points", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextMuted)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(7, 14).forEach { days ->
+                                val selected = trendDays == days
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(FrostTokens.Radius.pill))
+                                        .background(if (selected) Color(0x55FF5E7E) else Color(0x22FFFFFF))
+                                        .tactilePress { trendDays = days }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text("${days}D", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                                }
+                            }
+                        }
+                    }
+                    ListeningTrendLineChart(points = state.dailyTrend14.takeLast(trendDays))
+                }
+            }
+        }
+
+        // 6-Page Interactive Capsule Story Carousel (includes Weekly Bars, Line Graph, Donut, 24h Clock)
         item {
             CapsuleStoryPager(state = state, glassParams = glassParams)
         }
 
+        // 2x2 Bento Quick-Access Hub
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                CrystalFrostCard(
-                    params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
-                    modifier = Modifier.weight(1f).tactilePress(role = Role.Button, onClick = onOpenCalendar)
-                ) {
-                    Row(modifier = Modifier.padding(FrostTokens.Space.md), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CalendarMonth, null, tint = FrostTokens.ColorRamp.SemanticAmber, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(FrostTokens.Space.sm))
-                        Text("Streak Calendar", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    BentoActionTile(Icons.Rounded.CalendarMonth, "Streak Calendar", "${state.currentStreakDays}d streak", FrostTokens.ColorRamp.SemanticAmber, glassParams, Modifier.weight(1f), onOpenCalendar)
+                    BentoActionTile(Icons.Rounded.AutoAwesome, "Wrapped Studio", "Share PNG card", FrostTokens.ColorRamp.AccentRose, glassParams, Modifier.weight(1f), onOpenWrapped)
                 }
-                CrystalFrostCard(
-                    params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
-                    modifier = Modifier.weight(1f).tactilePress(role = Role.Button, onClick = onOpenWrapped)
-                ) {
-                    Row(modifier = Modifier.padding(FrostTokens.Space.md), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoAwesome, null, tint = FrostTokens.ColorRamp.AccentRose, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(FrostTokens.Space.sm))
-                        Text("Wrapped Studio", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    BentoActionTile(Icons.Rounded.EmojiEvents, "Quests & XP", "Badges & Arena", FrostTokens.ColorRamp.AccentSky, glassParams, Modifier.weight(1f), onOpenQuests)
+                    BentoActionTile(Icons.Rounded.Palette, "Crystal Themes", "4 live shaders", Color(0xFFC084FC), glassParams, Modifier.weight(1f), onOpenStore)
                 }
             }
         }
@@ -206,11 +271,11 @@ fun CapsuleScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Top Songs", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("Top Songs", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
                 Text(
                     "See all",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFFF8BA7),
+                    color = FrostTokens.ColorRamp.AccentRoseSoft,
                     modifier = Modifier.clickable(onClick = onSeeFullHistory)
                 )
             }
@@ -220,9 +285,9 @@ fun CapsuleScreen(
             item {
                 CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "No tracked plays yet. Listen to music on your phone or laptop (KDE Connect) to populate your Sound Capsule.",
+                        text = "Your Top Songs and Artists graphs populate automatically the moment your first 30s track plays on Phone or Laptop (KDE Connect).",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xD9FFFFFF),
+                        color = FrostTokens.ColorRamp.TextSecondary,
                         modifier = Modifier.padding(18.dp)
                     )
                 }
@@ -241,50 +306,17 @@ fun CapsuleScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "${index + 1}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFFFF8BA7),
-                            modifier = Modifier.width(24.dp)
-                        )
+                        Text("${index + 1}", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.AccentRoseSoft, modifier = Modifier.width(24.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = song.trackTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = song.artistName.ifBlank { "Unknown Artist" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xB3FFFFFF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(song.trackTitle, style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(song.artistName.ifBlank { "Unknown Artist" }, style = MaterialTheme.typography.bodyMedium, color = FrostTokens.ColorRamp.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (song.primarySource == SourceType.KDE_CONNECT) {
-                            Icon(
-                                Icons.Rounded.LaptopMac,
-                                contentDescription = "KDE Connect",
-                                tint = Color(0xFF79C0FF),
-                                modifier = Modifier
-                                    .padding(end = 8.dp)
-                                    .size(16.dp)
-                            )
+                            Icon(Icons.Rounded.LaptopMac, "KDE Connect", tint = FrostTokens.ColorRamp.AccentSky, modifier = Modifier.padding(end = 8.dp).size(16.dp))
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "${song.playCount} plays",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "${song.totalListenedMs / 60_000L} min",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xB3FFFFFF)
-                            )
+                            Text("${song.playCount} plays", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = FrostTokens.ColorRamp.TextPrimary)
+                            Text("${song.totalListenedMs / 60_000L} min", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextMuted)
                         }
                     }
                 }
@@ -298,11 +330,11 @@ fun CapsuleScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Top Artists", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("Top Artists", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
                     Text(
                         "See all",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFFF8BA7),
+                        color = FrostTokens.ColorRamp.AccentRoseSoft,
                         modifier = Modifier.clickable(onClick = onSeeFullHistory)
                     )
                 }
@@ -318,15 +350,96 @@ fun CapsuleScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("${index + 1}", style = MaterialTheme.typography.titleMedium, color = Color(0xFFFF8BA7), modifier = Modifier.width(24.dp))
+                        Text("${index + 1}", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.AccentRoseSoft, modifier = Modifier.width(24.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(artist.artistName, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${artist.playCount} plays", style = MaterialTheme.typography.labelMedium, color = Color(0xB3FFFFFF))
+                            Text(artist.artistName, style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${artist.playCount} plays", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextMuted)
                         }
-                        Text("${artist.totalListenedMs / 60_000L} min", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        Text("${artist.totalListenedMs / 60_000L} min", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextPrimary)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickStartReadinessCard(
+    listenerActive: Boolean,
+    allowedAppsCount: Int,
+    hasPlays: Boolean,
+    glassParams: GlassShaderParams,
+    onOpenPrivacyAudit: () -> Unit,
+    onOpenAllowedApps: () -> Unit
+) {
+    CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Live Tracker Readiness", style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                LiveSpectrumPreviewCanvas(modifier = Modifier.width(56.dp).height(18.dp), barCount = 10)
+            }
+            ReadinessRow(
+                icon = if (listenerActive) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
+                label = if (listenerActive) "Notification Access active" else "Enable Notification Access (tap)",
+                done = listenerActive,
+                onClick = onOpenPrivacyAudit
+            )
+            ReadinessRow(
+                icon = if (allowedAppsCount > 0) Icons.Rounded.CheckCircle else Icons.Rounded.Apps,
+                label = if (allowedAppsCount > 0) "$allowedAppsCount music / KDE Connect app(s) allowed" else "Pick music apps & KDE Connect (tap)",
+                done = allowedAppsCount > 0,
+                onClick = onOpenAllowedApps
+            )
+            ReadinessRow(
+                icon = if (hasPlays) Icons.Rounded.CheckCircle else Icons.Rounded.LaptopMac,
+                label = if (hasPlays) "First track logged" else "Play any track on Phone or Laptop to start",
+                done = hasPlays,
+                onClick = {}
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadinessRow(icon: ImageVector, label: String, done: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x1CFFFFFF))
+            .tactilePress(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (done) FrostTokens.ColorRamp.SemanticSuccess else FrostTokens.ColorRamp.AccentRoseSoft,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = FrostTokens.ColorRamp.TextPrimary)
+    }
+}
+
+@Composable
+private fun BentoActionTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    glassParams: GlassShaderParams,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    CrystalFrostCard(
+        params = glassParams.copy(cornerRadiusDp = 20f, bevelWidthDp = 12f),
+        modifier = modifier.tactilePress(role = Role.Button, onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(FrostTokens.Space.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = FrostTokens.ColorRamp.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextMuted)
         }
     }
 }
@@ -377,109 +490,57 @@ private fun HeroCapsuleCard(
         animationSpec = tween(durationMillis = 280, easing = FrostMotion.EaseOut),
         label = "hero_minutes"
     )
-    val animatedPhoneFrac by animateFloatAsState(
-        targetValue = (state.phoneSharePercent / 100f).coerceIn(0f, 1f),
-        animationSpec = FrostMotion.SnappySpring,
-        label = "hero_phone_split"
-    )
 
     CrystalFrostCard(params = glassParams, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${state.timeframe.label} capsule",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = FrostTokens.ColorRamp.AccentRoseSoft
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = FrostTokens.ColorRamp.SemanticAmber,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(FrostTokens.Space.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${state.currentStreakDays}d streak",
+                        text = "${state.timeframe.label} capsule",
                         style = MaterialTheme.typography.labelMedium,
-                        color = FrostTokens.ColorRamp.TextPrimary
+                        color = FrostTokens.ColorRamp.AccentRoseSoft
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LocalFireDepartment, null, tint = FrostTokens.ColorRamp.SemanticAmber, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("${state.currentStreakDays}d", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextPrimary)
+                    }
                 }
-            }
-            Spacer(Modifier.height(FrostTokens.Space.sm))
-            Text(
-                text = "$animatedMinutes min",
-                style = MaterialTheme.typography.displayLarge,
-                color = FrostTokens.ColorRamp.TextPrimary
-            )
-            Text(
-                text = "${state.totalPlays} plays · ${state.uniqueSongsOrTracksLabel()}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = FrostTokens.ColorRamp.TextSecondary
-            )
-            Spacer(Modifier.height(FrostTokens.Space.md))
-
-            val hasSplit = state.phoneMinutes + state.kdeMinutes > 0L
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(FrostTokens.Radius.pill))
-                    .background(Color(0x33FFFFFF))
-            ) {
-                if (hasSplit) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        if (animatedPhoneFrac > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(animatedPhoneFrac.coerceAtLeast(0.02f))
-                                    .height(8.dp)
-                                    .background(FrostTokens.ColorRamp.AccentRose)
-                            )
-                        }
-                        val kdeFraction = (1f - animatedPhoneFrac).coerceAtLeast(0f)
-                        if (kdeFraction > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(kdeFraction.coerceAtLeast(0.02f))
-                                    .height(8.dp)
-                                    .background(FrostTokens.ColorRamp.AccentSky)
-                            )
-                        }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "$animatedMinutes min",
+                    style = MaterialTheme.typography.displayLarge,
+                    color = FrostTokens.ColorRamp.TextPrimary
+                )
+                Text(
+                    text = "${state.totalPlays} plays · ${state.uniqueTracks} songs · ${state.uniqueArtists} artists",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FrostTokens.ColorRamp.TextSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.PhoneAndroid, null, tint = FrostTokens.ColorRamp.AccentRose, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("${state.phoneMinutes}m (${state.phoneSharePercent.roundToInt()}%)", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextSecondary)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LaptopMac, null, tint = FrostTokens.ColorRamp.AccentSky, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("${state.kdeMinutes}m (${state.kdeSharePercent.roundToInt()}%)", style = MaterialTheme.typography.labelMedium, color = FrostTokens.ColorRamp.TextSecondary)
                     }
                 }
             }
-            Spacer(Modifier.height(FrostTokens.Space.sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.PhoneAndroid, null, tint = FrostTokens.ColorRamp.AccentRoseSoft, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(FrostTokens.Space.xs))
-                    Text(
-                        "Phone ${state.phoneMinutes}m (${state.phoneSharePercent.roundToInt()}%)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = FrostTokens.ColorRamp.TextSecondary
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.LaptopMac, null, tint = FrostTokens.ColorRamp.AccentSky, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(FrostTokens.Space.xs))
-                    Text(
-                        "Laptop ${state.kdeMinutes}m (${state.kdeSharePercent.roundToInt()}%)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = FrostTokens.ColorRamp.TextSecondary
-                    )
-                }
-            }
+            Spacer(Modifier.width(12.dp))
+            SourceSplitDonutChart(
+                phoneMinutes = state.phoneMinutes,
+                kdeMinutes = state.kdeMinutes,
+                size = 92.dp
+            )
         }
     }
 }
-
-private fun CapsuleUiState.uniqueSongsOrTracksLabel(): String =
-    "$uniqueTracks songs · $uniqueArtists artists"

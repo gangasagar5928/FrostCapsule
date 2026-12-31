@@ -320,8 +320,9 @@ class MainActivity : ComponentActivity() {
                             composable(FrostRoute.TAB_CAPSULE) {
                                 CapsuleScreen(
                                     state = capsuleState,
+                                    prefs = prefs,
+                                    allowedAppsCount = allowedApps.size,
                                     glassParams = glassParams,
-                                    isGuestMode = prefs.cloudUserId == null,
                                     onOpenAccountOrSettings = { navController.navigate(FrostRoute.ACCOUNT_AUTH) },
                                     onSeeFullHistory = {
                                         navController.navigate(FrostRoute.TAB_HISTORY) {
@@ -338,7 +339,20 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenCalendar = { navController.navigate(FrostRoute.CAPSULE_CALENDAR) },
                                     onOpenWrapped = { navController.navigate(FrostRoute.CAPSULE_WRAPPED) },
-                                    onOpenLiveNow = { navController.navigate(FrostRoute.CAPSULE_LIVE) }
+                                    onOpenLiveNow = { navController.navigate(FrostRoute.CAPSULE_LIVE) },
+                                    onOpenQuests = {
+                                        navController.navigate(FrostRoute.TAB_QUESTS) {
+                                            popUpTo(FrostRoute.TAB_CAPSULE) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    onOpenStore = { navController.navigate(FrostRoute.STORE_PRESETS) },
+                                    onOpenPrivacyAudit = { navController.navigate(FrostRoute.PRIVACY_AUDIT) },
+                                    onOpenAllowedApps = {
+                                        viewModel.refreshInstalledApps()
+                                        navController.navigate(FrostRoute.ALLOWED_APPS)
+                                    }
                                 )
                             }
                             composable(FrostRoute.TAB_QUESTS) {

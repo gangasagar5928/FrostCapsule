@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.frostcapsule.data.model.SourceType
 import com.frostcapsule.tracking.ActiveTrackSnapshot
+import com.frostcapsule.ui.components.LiveSpectrumPreviewCanvas
 import com.frostcapsule.ui.glass.CrystalFrostCard
 import com.frostcapsule.ui.glass.GlassShaderParams
 import kotlinx.coroutines.delay
@@ -115,6 +116,12 @@ fun LiveNowPlayingScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = Color(0xFFEBD9DF)
                     )
+                    if (activeTrack.isPlaying) {
+                        LiveSpectrumPreviewCanvas(
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            accentColor = if (isKde) Color(0xFF79C0FF) else Color(0xFFFF5E7E)
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("Tracked: ${formatMmSs(liveElapsedMs)}", color = Color.White)
